@@ -147,6 +147,7 @@ create table public.transactions (
     to_wallet_id text references public.wallets,
     payer_id text references public.payers,
     installment_id text,
+    debt_id text references public.debts,
     fee numeric default 0,
     note text,
     is_recurring boolean default false,
@@ -185,6 +186,8 @@ create table public.ai_memory (
     user_id uuid references auth.users not null,
     context text not null,
     category_id text,
+    subcategory_id text,
+    usage_count integer default 1,
     created_at timestamp with time zone default timezone('utc'::text, now()),
     updated_at timestamp with time zone default timezone('utc'::text, now())
 );
