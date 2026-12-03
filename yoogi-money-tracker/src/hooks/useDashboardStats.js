@@ -14,22 +14,23 @@ export const useDashboardStats = ({
 }) => {
     const walletBalances = useMemo(() => {
         const balances = {};
-        localWallets.forEach(w => { balances[w.id] = { ...w, balance: w.initialBalance || 0 }; });
+        localWallets.forEach(w => { balances[w.id] = { ...w, balance: Number(w.initialBalance) || 0 }; });
         
         transactions.forEach(t => {
+            const amt = Number(t.amount) || 0;
             if (t.type === 'income' && balances[t.walletId]) {
-                balances[t.walletId].balance += (t.amount || 0);
+                balances[t.walletId].balance += amt;
             } else if (t.type === 'expense' && balances[t.walletId]) {
-                balances[t.walletId].balance -= (t.amount || 0);
+                balances[t.walletId].balance -= amt;
             } else if (t.type === 'transfer') {
-                if (balances[t.walletId]) balances[t.walletId].balance -= (t.amount || 0);
-                if (t.transferTo && balances[t.transferTo]) balances[t.transferTo].balance += (t.amount || 0);
+                if (balances[t.walletId]) balances[t.walletId].balance -= amt;
+                if (t.transferTo && balances[t.transferTo]) balances[t.transferTo].balance += amt;
             } else if (t.type === 'loan_given' && balances[t.walletId]) {
-                balances[t.walletId].balance -= (t.amount || 0);
+                balances[t.walletId].balance -= amt;
             } else if (t.type === 'loan_repaid' && balances[t.walletId]) {
-                balances[t.walletId].balance += (t.amount || 0);
+                balances[t.walletId].balance += amt;
             } else if (t.type === 'installment_repaid' && balances[t.walletId]) {
-                balances[t.walletId].balance -= (t.amount || 0);
+                balances[t.walletId].balance -= amt;
             }
         });
         return localWallets.map(w => balances[w.id]);

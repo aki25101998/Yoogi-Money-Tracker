@@ -93,18 +93,32 @@ export const mapToSnakeCase = (obj) => {
 
 export const createSubscription = (table, userId, callback, orderCol = 'created_at', ascending = true) => {
     const fetchAll = async () => {
-        const { data, error } = await supabase
-            .from(table)
-            .select('*')
-            .eq('user_id', userId)
-            .order(orderCol, { ascending });
-        if (error) {
-            console.error(`Error fetching ${table}:`, error);
-            // Always call callback to avoid infinite loading states
-            callback([]); 
-        } else {
-            callback(mapToCamelCase(data || []));
+        const PAGE_SIZE = 1000;
+        let allRows = [];
+        let from = 0;
+
+        while (true) {
+            const { data, error } = await supabase
+                .from(table)
+                .select('*')
+                .eq('user_id', userId)
+                .order(orderCol, { ascending })
+                .range(from, from + PAGE_SIZE - 1);
+
+            if (error) {
+                console.error(`Error fetching ${table}:`, error);
+                // Always call callback to avoid infinite loading states
+                callback([]);
+                return;
+            }
+
+            const batch = data || [];
+            allRows = allRows.concat(batch);
+            if (batch.length < PAGE_SIZE) break;
+            from += PAGE_SIZE;
         }
+
+        callback(mapToCamelCase(allRows));
     };
     fetchAll();
 

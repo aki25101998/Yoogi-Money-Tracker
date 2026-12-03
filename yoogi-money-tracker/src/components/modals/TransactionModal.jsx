@@ -70,8 +70,16 @@ const defaultWallet = defaultWalletId || wallets?.find(w => w.isDefault)?.id || 
                     }
                 }
 
+                let resolvedType = initialData.type || 'expense';
+                if ((resolvedType === 'expense' || resolvedType === 'income') && initialData.categoryId && Array.isArray(categories)) {
+                    const matchedCat = categories.find(c => c.id === initialData.categoryId);
+                    if (matchedCat && (matchedCat.type === 'expense' || matchedCat.type === 'income')) {
+                        resolvedType = matchedCat.type;
+                    }
+                }
+
                 setForm({
-                    type: initialData.type || 'expense',
+                    type: resolvedType,
                     amount: initialData.amount || '',
                     description: cleanNote,
                     personName: pName,

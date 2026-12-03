@@ -496,8 +496,16 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
             return;
         }
 
+        const cat = categories.find(c => c.id === categoryId);
+        const syncedType = (cat?.type === 'income' || cat?.type === 'expense') ? cat.type : undefined;
+
         try {
-            await updateTransaction(user.uid, transactionId, { subcategoryId: newSubcategoryId });
+            const updates = { subcategoryId: newSubcategoryId };
+            if (syncedType) {
+                updates.type = syncedType;
+            }
+
+            await updateTransaction(user.uid, transactionId, updates);
             
             if (newSubcategoryId) {
                 await learnFromCorrection(user.uid, originalInput, categoryId, newSubcategoryId);
@@ -509,7 +517,7 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
                     return {
                         ...m,
                         text: newSubcategoryId ? '✅ Đã cập nhật danh mục và AI đã học ghi chú này!' : 'Vui lòng chọn danh mục phụ.',
-                        transaction: { ...m.transaction, subcategoryId: newSubcategoryId }
+                        transaction: { ...m.transaction, ...updates }
                     };
                 }
                 return m;
