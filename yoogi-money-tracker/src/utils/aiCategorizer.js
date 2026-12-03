@@ -75,13 +75,30 @@ export const parseInput = (text) => {
     return { description, amount: Math.round(amount) };
 };
 
+const SIMPLE_TRANSACTION_TYPES = new Set(['expense', 'income']);
+
+const getLocalDateString = () => (
+    new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0]
+);
+
+/**
+ * Synchronize transaction type with the matched category when applicable.
+ * Prevents mismatched pairs like an income category paired with type 'expense'.
+ */
+const resolveSimpleTransactionType = (fallbackType, category) => {
+    if (category && SIMPLE_TRANSACTION_TYPES.has(category.type)) {
+        return category.type;
+    }
+    return fallbackType;
+};
+
 /**
  * Determine if a transaction is income or expense based on keywords
  */
 export const guessTransactionType = (description) => {
     const incomeKeywords = [
         'lương', 'thưởng', 'thu nhập', 'nhận', 'hoàn tiền', 'cashback',
-        'lãi', 'cổ tức', 'bán', 'cho thuê', 'được tặng', 'thu hồi',
+        'lãi', 'cổ tức', 'bán', 'cho thuê', 'được tặng', 'được cho', 'thu hồi',
         'freelance', 'dự án', 'bonus', 'thu'
     ];
 
@@ -89,6 +106,15 @@ export const guessTransactionType = (description) => {
     for (const kw of incomeKeywords) {
         if (lower.includes(kw)) return 'income';
     }
+
+    // e.g. "phụ huynh cho", "mẹ cho", "bố cho", "bạn cho" (not "cho mượn" / "cho vay")
+    if (
+        !/(mượn|vay)/i.test(lower) &&
+        /\b(phụ huynh|bố|mẹ|ba|má|ông|bà|anh|chị|cô|chú|bác|dì|cậu|mợ|vợ|chồng|sếp|bạn|người yêu|ny)\s+cho\b/i.test(lower)
+    ) {
+        return 'income';
+    }
+
     return 'expense';
 };
 
@@ -97,6 +123,7 @@ export const guessTransactionType = (description) => {
  * Returns the matched memory rule or null
  */
 export const searchMemory = (memories, description) => {
+    if (!Array.isArray(memories) || memories.length === 0) return null;
     const normalizedDesc = description.toLowerCase().trim();
 
     // Exact match first
@@ -165,6 +192,8 @@ Hãy phân tích giao dịch trên và phân loại vào MỘT trong các nhóm 
 
 1. Chi tiêu (expense) hoặc Thu nhập (income):
    - Chọn categoryId và subcategoryId phù hợp nhất từ danh sách.
+   - Thuộc tính "type" ("expense" hoặc "income") BẮT BUỘC phải trùng khớp với trường "type" của danh mục (categoryId) đã chọn.
+   - Lưu ý ngữ cảnh tiếng Việt: các cụm như "phụ huynh cho", "bố/mẹ/ông/bà cho", "được tặng", "được cho" là người khác cho tiền mình => thuộc nhóm Thu nhập (income). Ngược lại "cho ai đó tiền/quà" (mình cho người khác) mới là Chi tiêu (expense).
    - NẾU danh mục (category) được chọn có chứa danh mục phụ (subcategories), BẮT BUỘC phải chọn một subcategoryId phù hợp nhất. Nếu không chắc chắn, hãy chọn một danh mục phụ chung chung nhất trong danh sách.
    - Chọn walletId (id của ví) nếu người dùng có nhắc đến tên ví (ví dụ "từ atm", "trong momo").
 
@@ -273,18 +302,18 @@ export const categorizeTransaction = async (rawInput, categories, aiMemories, wa
     }
 
     if (memoryMatch) {
-        const cat = categories.find(c => c.id === memoryMatch.categoryId);
+        const cat = (categories || []).find(c => c.id === memoryMatch.categoryId);
         if (cat) {
             return {
-                type: guessedType,
+                type: resolveSimpleTransactionType(guessedType, cat),
                 amount,
                 description,
                 categoryId: memoryMatch.categoryId,
-                subcategoryId: memoryMatch.subcategoryId,
+                subcategoryId: memoryMatch.subcategoryId || '',
                 aiCategorized: true,
                 aiSource: 'memory',
                 memoryId: memoryMatch.id,
-                date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
+                date: getLocalDateString(),
             };
         }
     }
@@ -301,19 +330,40 @@ export const categorizeTransaction = async (rawInput, categories, aiMemories, wa
             }
         }
 
+        let resolvedType = geminiResult.type;
+        let resolvedCategoryId = geminiResult.categoryId || '';
+        let resolvedSubcategoryId = geminiResult.subcategoryId || '';
+
+        if (SIMPLE_TRANSACTION_TYPES.has(geminiResult.type)) {
+            const matchedCategory = (categories || []).find(c => c.id === resolvedCategoryId);
+            if (matchedCategory && SIMPLE_TRANSACTION_TYPES.has(matchedCategory.type)) {
+                resolvedType = resolveSimpleTransactionType(geminiResult.type, matchedCategory);
+                if (
+                    resolvedSubcategoryId &&
+                    !(matchedCategory.subcategories || []).some(s => s.id === resolvedSubcategoryId)
+                ) {
+                    resolvedSubcategoryId = '';
+                }
+            } else {
+                const uncategorized = findDefaultUncategorized(categories || [], resolvedType);
+                resolvedCategoryId = uncategorized.categoryId;
+                resolvedSubcategoryId = uncategorized.subcategoryId;
+            }
+        }
+
         return {
-            type: geminiResult.type,
+            type: resolvedType,
             amount,
             description: geminiResult.formattedDescription || description,
-            categoryId: geminiResult.categoryId || '',
-            subcategoryId: geminiResult.subcategoryId || '',
+            categoryId: resolvedCategoryId,
+            subcategoryId: resolvedSubcategoryId,
             walletId: geminiResult.walletId || null,
             transferTo: geminiResult.transferTo || null,
             personName: finalPersonName,
             debtNotes: geminiResult.debtNotes || '',
             aiCategorized: true,
             aiSource: 'gemini',
-            date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
+            date: getLocalDateString(),
         };
     }
 
@@ -328,6 +378,6 @@ export const categorizeTransaction = async (rawInput, categories, aiMemories, wa
         subcategoryId: uncategorized.subcategoryId,
         aiCategorized: false,
         aiSource: 'fallback',
-        date: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
+        date: getLocalDateString(),
     };
 };
