@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 
-$workspace = "d:\Project\Yoogi Money Tracker\yoogi-money-tracker"
-$toolsDir = "D:\Project\Yoogi Money Tracker\build-tools"
+$workspace = Join-Path $PSScriptRoot 'yoogi-money-tracker'
+$toolsDir = Join-Path $PSScriptRoot 'build-tools'
 if (-not (Test-Path $toolsDir)) { New-Item -ItemType Directory -Path $toolsDir | Out-Null }
 
 $jdkZip = "$toolsDir\openjdk21.zip"
@@ -36,20 +36,23 @@ $y | & "$cmdlineDir\bin\sdkmanager.bat" --licenses | Out-Null
 
 Write-Host "Building web assets..."
 Set-Location -Path $workspace
-cmd.exe /c "npm run build"
+& npm.cmd run build
+if ($LASTEXITCODE -ne 0) { throw "Web build failed (exit $LASTEXITCODE)." }
 
 Write-Host "Syncing capacitor..."
-cmd.exe /c "npx cap sync android"
+& npx.cmd cap sync android
+if ($LASTEXITCODE -ne 0) { throw "Capacitor sync failed (exit $LASTEXITCODE)." }
 
 Write-Host "Building APK..."
 Set-Location -Path "$workspace\android"
-cmd.exe /c "gradlew.bat assembleDebug"
+& .\gradlew.bat assembleDebug
+if ($LASTEXITCODE -ne 0) { throw "Android build failed (exit $LASTEXITCODE)." }
 
 $apkSource = "$workspace\android\app\build\outputs\apk\debug\app-debug.apk"
-$apkDest = "D:\Project\Yoogi Money Tracker\yoogi-money-tracker.apk"
+$apkDest = Join-Path $PSScriptRoot 'yoogi-money-tracker.apk'
 if (Test-Path $apkSource) {
     Copy-Item -Path $apkSource -Destination $apkDest -Force
     Write-Host "Done! APK has been copied to: $apkDest"
 } else {
-    Write-Host "Failed to build APK."
+    throw "Gradle did not produce the APK at $apkSource."
 }

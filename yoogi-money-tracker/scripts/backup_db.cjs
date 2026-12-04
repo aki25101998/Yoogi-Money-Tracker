@@ -1,53 +1,61 @@
 require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
-const fs = require('fs');
-const path = require('path');
-
-const SERVICE_KEY = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || 'REMOVED_SUPABASE_SERVICE_ROLE';
-
-const supabase = createClient(process.env.VITE_SUPABASE_URL, SERVICE_KEY);
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { encryptBackup } = require('./backupCrypto.cjs');
 
 const TABLES = [
-  'settings',
-  'categories',
-  'wallets',
-  'payers',
-  'debtors',
-  'lenders',
-  'debts',
-  'installments',
-  'transactions',
-  'recurring_transactions',
-  'ai_memory',
-  'abbreviations'
+  'settings', 'abbreviations', 'ai_memory', 'lenders', 'debtors', 'payers',
+  'categories', 'wallets', 'installments', 'debts', 'recurring_transactions',
+  'transactions', 'ai_chat_history', 'budget_settings', 'budget_portfolios', 'daily_budget_settings'
 ];
 
-async function backupDb() {
-  console.log('Starting Supabase backup...');
-  
-  const backupData = {};
-  
-  for (const table of TABLES) {
-    console.log(`Fetching data for table: ${table}...`);
-    const { data, error } = await supabase.from(table).select('*');
-    
-    if (error) {
-      console.error(`Error fetching table ${table}:`, error.message);
-      process.exit(1);
-    }
-    
-    backupData[table] = data || [];
-    console.log(`-> Fetched ${backupData[table].length} records from ${table}.`);
+async function readTable(supabase, table) {
+  const key = table === 'daily_budget_settings' ? 'user_id' : 'id';
+  const rows = [];
+  let lastId;
+  while (true) {
+    let query = supabase.from(table).select('*').order(key).limit(500);
+    if (lastId !== undefined) query = query.gt(key, lastId);
+    const { data, error } = await query;
+    if (error) throw new Error('Failed to back up table ' + table + ': ' + error.message);
+    if (!data.length) return rows;
+    rows.push(...data);
+    lastId = data.at(-1)[key];
   }
-  
-  const backupFile = path.join(__dirname, '..', 'db_backup.json');
-  
-  fs.writeFileSync(backupFile, JSON.stringify(backupData, null, 2), 'utf-8');
-  
-  console.log(`\n✅ Backup successfully created at: ${backupFile}`);
 }
 
-backupDb().catch(err => {
-  console.error('Unhandled error:', err);
-  process.exit(1);
+async function backupDb() {
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !serviceKey) throw new Error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.');
+
+  const encrypt = process.argv.includes('--encrypt');
+  const output = path.resolve(process.env.YOOGI_BACKUP_FILE || path.join(__dirname, '..',
+    encrypt ? 'db_backup.json.enc' : 'db_backup.json'));
+  const publicKey = encrypt ? await fs.readFile(path.join(__dirname, 'backup-public.pem')) : null;
+  const supabase = createClient(url, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false }
+  });
+
+  const backup = {};
+  for (const table of TABLES) {
+    backup[table] = await readTable(supabase, table);
+    console.log('Backed up ' + backup[table].length + ' rows from ' + table);
+  }
+
+  const temporary = output + '.' + randomUUID() + '.tmp';
+  try {
+    await fs.writeFile(temporary, JSON.stringify(encrypt ? encryptBackup(backup, publicKey) : backup), { mode: 0o600 });
+    await fs.rename(temporary, output);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+  console.log('Backup saved to ' + output);
+}
+
+backupDb().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
 });

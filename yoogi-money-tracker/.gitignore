@@ -22,6 +22,9 @@ migration/serviceAccountKey.json
 # Old/backup files
 old_app.*
 chat_history.txt
+db_backup*.json
+db_backup*.enc
+*.private.pem
 
 # Dependencies
 node_modules/

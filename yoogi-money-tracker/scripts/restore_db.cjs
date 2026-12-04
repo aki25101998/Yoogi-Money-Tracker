@@ -1,103 +1,52 @@
 require('dotenv').config();
 const { createClient } = require('@supabase/supabase-js');
-const fs = require('fs');
-const path = require('path');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { decryptBackup } = require('./backupCrypto.cjs');
 
-const SERVICE_KEY = process.env.VITE_SUPABASE_SERVICE_ROLE_KEY || 'REMOVED_SUPABASE_SERVICE_ROLE';
-
-const supabase = createClient(process.env.VITE_SUPABASE_URL, SERVICE_KEY);
-
-// Order to delete to avoid foreign key violations
-const DELETE_ORDER = [
-  'transactions',
-  'recurring_transactions',
-  'debts',
-  'installments',
-  'wallets',
-  'categories',
-  'payers',
-  'debtors',
-  'lenders',
-  'ai_memory',
-  'abbreviations',
-  'settings'
+const legacyTables = [
+  'settings', 'abbreviations', 'ai_memory', 'lenders', 'debtors', 'payers',
+  'categories', 'wallets', 'installments', 'debts', 'recurring_transactions', 'transactions'
 ];
-
-// Order to insert to avoid foreign key violations
-const INSERT_ORDER = [
-  'settings',
-  'abbreviations',
-  'ai_memory',
-  'lenders',
-  'debtors',
-  'payers',
-  'categories',
-  'wallets',
-  'installments',
-  'debts',
-  'recurring_transactions',
-  'transactions'
-];
+const extraTables = ['ai_chat_history', 'budget_settings', 'budget_portfolios', 'daily_budget_settings'];
 
 async function restoreDb() {
-  const backupFile = path.join(__dirname, '..', 'db_backup.json');
-  
-  if (!fs.existsSync(backupFile)) {
-    console.error(`Backup file not found at: ${backupFile}`);
-    process.exit(1);
+  const [backupFile, confirmation] = process.argv.slice(2);
+  if (!backupFile || confirmation !== '--replace-my-data') {
+    throw new Error('Usage: npm run restore-db -- <backup file> --replace-my-data');
   }
-  
-  console.log(`Reading backup file from: ${backupFile}...`);
-  const backupData = JSON.parse(fs.readFileSync(backupFile, 'utf-8'));
-  
-  console.log('\n--- DELETING EXISTING DATA ---');
-  for (const table of DELETE_ORDER) {
-    console.log(`Deleting all records from ${table}...`);
-    // Delete all records where id is not null (which means all records)
-    const { error } = await supabase.from(table).delete().neq('id', 'placeholder_impossible_id_123456');
-    // Using an alternative approach: delete by selecting id
-    const { data: allIds } = await supabase.from(table).select('id');
-    if (allIds && allIds.length > 0) {
-       const ids = allIds.map(row => row.id);
-       // Split into chunks if there are too many (Supabase might complain about URL length)
-       const chunkSize = 100;
-       for (let i = 0; i < ids.length; i += chunkSize) {
-         const chunk = ids.slice(i, i + chunkSize);
-         const { error: delErr } = await supabase.from(table).delete().in('id', chunk);
-         if (delErr) {
-           console.error(`Failed to delete chunk in ${table}:`, delErr.message);
-         }
-       }
-    }
-  }
-  
-  console.log('\n--- RESTORING DATA ---');
-  for (const table of INSERT_ORDER) {
-    const rows = backupData[table];
-    if (!rows || rows.length === 0) {
-      console.log(`Skipping ${table}: No records in backup.`);
-      continue;
-    }
-    
-    console.log(`Inserting ${rows.length} records into ${table}...`);
-    
-    // Insert in chunks of 500
-    const chunkSize = 500;
-    for (let i = 0; i < rows.length; i += chunkSize) {
-      const chunk = rows.slice(i, i + chunkSize);
-      const { error } = await supabase.from(table).insert(chunk);
-      
-      if (error) {
-        console.error(`Error inserting chunk into ${table}:`, error.message);
-        // We continue trying other tables
-      }
-    }
-  }
-  
-  console.log('\n✅ Database restore completed successfully!');
+
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const publicKey = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  const sessionToken = process.env.SUPABASE_USER_ACCESS_TOKEN;
+  if (!url || !publicKey || !sessionToken) throw new Error('A Supabase URL, public key and user session token are required.');
+
+  const saved = JSON.parse(await fs.readFile(backupFile, 'utf8'));
+  const data = saved.format ? decryptBackup(saved, await fs.readFile(
+    process.env.YOOGI_BACKUP_PRIVATE_KEY_FILE || path.join(os.homedir(), '.yoogi-money-tracker', 'backup.private.pem')
+  )) : saved;
+  const complete = extraTables.some(table => table in data);
+  const tableNames = complete ? [...legacyTables, ...extraTables] : legacyTables;
+  if (!tableNames.every(table => Array.isArray(data[table]))) throw new Error('Backup is missing required tables.');
+
+  const supabase = createClient(url, publicKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const { data: { user }, error: authError } = await supabase.auth.getUser(sessionToken);
+  if (authError || !user) throw new Error('Supabase could not verify the user session.');
+
+  const tables = Object.fromEntries(tableNames.map(table => [table, data[table].filter(row => row.user_id === user.id)]));
+  const counts = Object.fromEntries(tableNames.map(table => [table, tables[table].length]));
+  if (!Object.values(counts).some(Boolean)) throw new Error('No rows in this backup belong to the signed-in user.');
+
+  const { error } = await supabase.rpc('restore_user_data_atomic', {
+    p_user_id: user.id,
+    p_payload: complete ? { version: 2, tables, counts } : tables
+  }).setHeader('Authorization', 'Bearer ' + sessionToken);
+  if (error) throw new Error(error.message);
+  console.log('Restored the signed-in user’s data in one database transaction.');
 }
 
-restoreDb().catch(err => {
-  console.error('Unhandled error:', err);
-  process.exit(1);
+restoreDb().catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
 });

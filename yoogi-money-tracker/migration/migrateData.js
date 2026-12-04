@@ -20,9 +20,9 @@ const db = admin.firestore();
 // 2. Cấu hình Supabase (Dùng Service Role Key)
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || 'https://wjlbnalqmqkpqzvmidkc.supabase.co';
 // Thay YOUR_SUPABASE_SERVICE_ROLE_KEY bằng key lấy từ Supabase (Project Settings -> API -> service_role secret)
-const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'REMOVED_SUPABASE_SERVICE_ROLE';
+const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-if (SUPABASE_SERVICE_KEY === 'YOUR_SUPABASE_SERVICE_ROLE_KEY') {
+if (!SUPABASE_SERVICE_KEY) {
     console.error("❌ Vui lòng mở file migrateData.js và điền SUPABASE_SERVICE_ROLE_KEY vào dòng 19.");
     process.exit(1);
 }

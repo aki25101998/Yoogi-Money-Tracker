@@ -1,0 +1,45 @@
+name: Daily Database Backup
+
+on:
+  schedule:
+    # Chạy vào 00:00 UTC (khoảng 7h sáng giờ Việt Nam) mỗi ngày
+    - cron: '0 0 * * *'
+  # Cho phép kích hoạt thủ công từ tab Actions
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: yoogi-money-tracker/package-lock.json
+
+      - name: Install dependencies
+        working-directory: ./yoogi-money-tracker
+        run: npm ci --omit=dev
+
+      - name: Run Backup Script
+        working-directory: ./yoogi-money-tracker
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          YOOGI_BACKUP_FILE: ${{ runner.temp }}/yoogi-db-backup.json.enc
+        run: npm run backup-db -- --encrypt
+
+      - name: Upload encrypted backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: yoogi-db-backup
+          path: ${{ runner.temp }}/yoogi-db-backup.json.enc
+          if-no-files-found: error
+          retention-days: 30

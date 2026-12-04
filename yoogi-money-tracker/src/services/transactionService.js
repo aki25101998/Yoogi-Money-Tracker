@@ -1,3 +1,9 @@
+const validateAmount = (amount) => {
+    if (amount == null || amount === '' || !Number.isFinite(Number(amount)) || Number(amount) < 0) {
+        throw new Error('S? ti?n giao d?ch ph?i l? s? h?u h?n v? kh?ng ???c ?m.');
+    }
+};
+
 import { supabase } from '../config/supabase';
 import { mapToCamelCase, mapToSnakeCase, createSubscription } from './coreService';
 import { deleteDebt } from './debtService';
@@ -36,6 +42,7 @@ export const subscribeTransactions = (userId, callback) => createSubscription('t
 // ĐẢM BẢO LUÔN CÓ dispatchEvent('supabase_mutate') SAU KHI THÀNH CÔNG.
 // ==========================================
 export const addTransaction = async (userId, data) => {
+    validateAmount(data.amount);
     const toSave = { ...data };
     if (toSave.description !== undefined) {
         toSave.note = toSave.description;
@@ -69,6 +76,7 @@ export const addTransaction = async (userId, data) => {
     return mapToCamelCase(result);
 };
 export const updateTransaction = async (userId, id, updates) => {
+    if (updates.amount !== undefined) validateAmount(updates.amount);
     // Lấy transaction cũ để so sánh diff nếu là trả góp
     const { data: oldTxn } = await supabase.from('transactions').select('*').eq('id', id).eq('user_id', userId).single();
 
