@@ -1,14 +1,14 @@
-const validateAmount = (amount) => {
-    if (amount == null || amount === '' || !Number.isFinite(Number(amount)) || Number(amount) < 0) {
-        throw new Error('S? ti?n giao d?ch ph?i l? s? h?u h?n v? kh?ng ???c ?m.');
-    }
-};
-
 import { supabase } from '../config/supabase';
 import { mapToCamelCase, mapToSnakeCase, createSubscription } from './coreService';
 import { deleteDebt } from './debtService';
 import { updateInstallmentPartialPayment } from './installmentService';
 import { getInstallmentPaymentMonth } from '../utils/transactionUtils';
+
+const validateAmount = (amount) => {
+    if (amount == null || amount === '' || !Number.isFinite(Number(amount)) || Number(amount) < 0) {
+        throw new Error('Số tiền giao dịch phải là số hữu hạn và không được âm.');
+    }
+};
 
 // TRANSACTIONS
 // ============================================================
