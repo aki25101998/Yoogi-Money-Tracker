@@ -1,6 +1,5 @@
 import { supabase } from '../config/supabase';
-import { mapToCamelCase, mapToSnakeCase, createSubscription } from './coreService';
-import { DEFAULT_WALLETS } from '../utils/defaultCategories';
+import { mapToSnakeCase, createSubscription, saveDisplayOrder } from './coreService';
 
 // WALLETS
 // ============================================================
@@ -26,10 +25,5 @@ export const deleteWallet = async (userId, id) => {
 };
 
 // ============================================================
-export const updateWalletOrder = async (userId, orderedIds) => {
-    for (let i = 0; i < orderedIds.length; i++) {
-        await supabase.from('wallets').update({ order: i }).eq('id', orderedIds[i]).eq('user_id', userId);
-    }
-    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'wallets' }));
-};
-export const applyDefaultWallets = async (userId) => {};
+export const updateWalletOrder = (userId, orderedIds) => saveDisplayOrder(userId, 'wallets', orderedIds);
+export const applyDefaultWallets = async (userId) => {};

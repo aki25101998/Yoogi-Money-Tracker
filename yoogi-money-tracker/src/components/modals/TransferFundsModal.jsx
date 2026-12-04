@@ -72,8 +72,13 @@ const getCurrentTime = () => {
             setIsSubmitting(false);
         }
     };
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        const transferAmount = Number(amount);
+        if (!fromWallet || !toWallet || fromWallet === toWallet || !Number.isFinite(transferAmount) || transferAmount <= 0) {
+            alert('Chọn hai ví khác nhau và nhập số tiền lớn hơn 0.');
+            return;
+        }
         let combinedDate = date;
         try {
             const d = new Date();
@@ -86,7 +91,7 @@ const getCurrentTime = () => {
             console.error('Error combining date', err);
         }
 
-        onSave({
+        await onSave({
             ...(initialData ? { id: initialData.id } : {}),
             type: 'transfer',
             categoryId: 'transfer',
@@ -94,12 +99,11 @@ const getCurrentTime = () => {
             walletId: fromWallet,
             transferTo: toWallet,
             description,
-            amount: parseFloat(amount) || 0,
+            amount: transferAmount,
             date: combinedDate,
             time
 
         });
-        onClose();
     };
 
     return createPortal(
@@ -239,9 +243,10 @@ const getCurrentTime = () => {
                             </button>
                         )}
                         <button
-                            type="submit"
+                            type="submit" disabled={isSubmitting} aria-busy={isSubmitting}
                             className="flex-1 py-3.5 bg-teal-500 hover:bg-teal-600 text-white rounded-xl font-bold shadow-lg shadow-teal-500/30 transition-colors"
                         >
+                            {isSubmitting && <span aria-hidden="true" className="pointer-events-none mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent align-middle" />}
                             Lưu
                         </button>
                     </div>

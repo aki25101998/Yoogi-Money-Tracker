@@ -137,7 +137,7 @@ export const useAINotes = (user) => {
     return {
         editModal, formKeyword, setFormKeyword, formCategoryId, setFormCategoryId, formSubcategoryId, setFormSubcategoryId,
         abbrModal, formShortForm, setFormShortForm, formLongForm, setFormLongForm,
-        confirmState, isDeleting,
+        confirmState, setConfirmState, isDeleting,
         openAdd, openEdit, closeModal,
         openAddAbbr, openEditAbbr, closeAbbrModal,
         openConfirmDelete, closeConfirmDelete,

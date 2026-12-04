@@ -1,9 +1,10 @@
+import { getLocalDateStr } from '../utils/dates';
 import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Filter, Calendar, Pencil, Trash2, AlertTriangle, ArrowDownRight, ArrowUpRight, ChevronDown, X, Check, Clock, Loader2 } from 'lucide-react';
 import { formatCurrency } from '../utils/formatters';
 import { isExpenseTransaction } from '../utils/transactionUtils';
-import { deleteTransaction, deleteMultipleTransactions, updateTransaction, processCorrections, updateDebt, getTransactionByDebtId } from '../utils/supabaseHelpers';
+import { deleteTransaction, deleteMultipleTransactions, updateTransaction, processCorrections } from '../utils/supabaseHelpers';
 import ConfirmModal from '../components/modals/ConfirmModal';
 import TransactionModal from '../components/modals/TransactionModal';
 import TransferFundsModal from '../components/modals/TransferFundsModal';
@@ -11,7 +12,7 @@ import DateRangeSelector from '../components/DateRangeSelector';
 import MultiSelectDropdown from '../components/MultiSelectDropdown';
 import TransactionFilters from '../components/transactions/TransactionFilters';
 
-const TransactionsPage = ({ user, userSettings, transactions, categories, wallets, debts }) => {
+const TransactionsPage = ({ user, userSettings, transactions, categories, wallets }) => {
     // --- Filters ---
     const [dateRange, setDateRange] = useState({ start: null, end: null, mode: 'month', label: '' });
     const [selectedWalletIds, setSelectedWalletIds] = useState(() => {
@@ -60,9 +61,8 @@ const TransactionsPage = ({ user, userSettings, transactions, categories, wallet
     // --- Filter Logic ---
     const filteredTransactions = useMemo(() => {
         return transactions.filter(t => {
-            if (!t.date) return false;
-            
-            const tDateOnly = t.date ? t.date.split('T')[0] : '';
+            const tDateOnly = getLocalDateStr(t.date);
+            if (!tDateOnly) return false;
             if (dateRange.start && tDateOnly < dateRange.start) return false;
             if (dateRange.end && tDateOnly > dateRange.end) return false;
             
@@ -85,19 +85,7 @@ const TransactionsPage = ({ user, userSettings, transactions, categories, wallet
     const groupedTransactions = useMemo(() => {
         const groups = {};
         filteredTransactions.forEach(t => {
-            let dateKey = t.date;
-            if (dateKey && dateKey.includes('T')) {
-                const d = new Date(dateKey);
-                if (!isNaN(d.getTime())) {
-                    dateKey = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
-                } else {
-                    dateKey = dateKey.split('T')[0];
-                }
-            } else if (dateKey) {
-                dateKey = dateKey.split('T')[0];
-            } else {
-                dateKey = 'Unknown';
-            }
+            const dateKey = getLocalDateStr(t.date);
             if (!groups[dateKey]) groups[dateKey] = { date: dateKey, totalIncome: 0, totalExpense: 0, items: [] };
             groups[dateKey].items.push(t);
             if (t.type === 'income' || t.type === 'loan_repaid') groups[dateKey].totalIncome += t.amount;
@@ -169,27 +157,6 @@ const TransactionsPage = ({ user, userSettings, transactions, categories, wallet
             await processCorrections(user.uid, editingTransaction, formData);
             await updateTransaction(user.uid, editingTransaction.id, formData);
             
-            // --- Sync Debt if amount changed ---
-            const diff = (parseFloat(formData.amount) || 0) - (parseFloat(editingTransaction.amount) || 0);
-            if (diff !== 0) {
-                if (editingTransaction.type === 'loan_given' && editingTransaction.debtId) {
-                    const debt = debts?.find(d => d.id === editingTransaction.debtId);
-                    if (debt) {
-                        const newTotal = debt.totalAmount + diff;
-                        const newRepaid = debt.repaidAmount || 0;
-                        const newStatus = newRepaid >= newTotal ? 'paid' : 'active';
-                        await updateDebt(user.uid, debt.id, { totalAmount: newTotal, repaidAmount: newRepaid, status: newStatus });
-                    }
-                } else if (editingTransaction.type === 'loan_repaid' && editingTransaction.debtId) {
-                    const debt = debts?.find(d => d.id === editingTransaction.debtId);
-                    if (debt) {
-                        const newRepaid = Math.max(0, (debt.repaidAmount || 0) + diff);
-                        const newStatus = newRepaid >= debt.totalAmount ? 'paid' : 'active';
-                        await updateDebt(user.uid, debt.id, { repaidAmount: newRepaid, status: newStatus });
-                    }
-                }
-            }
-
             setIsModalOpen(false);
             setIsTransferModalOpen(false);
             setEditingTransaction(null);

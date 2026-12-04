@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Trash2, ChevronDown } from 'lucide-react';
-import { updateTransaction, updateDebt, updateInstallmentPartialPayment } from '../../utils/supabaseHelpers';
+import { updateTransaction } from '../../utils/supabaseHelpers';
 
 const LoanEditModal = ({ 
     isOpen, 
@@ -9,7 +9,6 @@ const LoanEditModal = ({
     transaction, 
     user, 
     wallets, 
-    debts,
     onDeleteRequest, // Optional: If we want to handle delete externally (e.g., to open a confirm modal)
     onSuccess // Optional: Callback when save is successful
 }) => {
@@ -45,7 +44,6 @@ const [form, setForm] = useState({
         setIsSaving(true);
         try {
             const amountNum = parseFloat(form.amount) || 0;
-            const diff = amountNum - (transaction.amount || 0);
 
             if (transaction.type === 'loan_given') {
                 const personMatch = transaction.description?.match(/(?:Cho )?(.+?) mượn/);
@@ -53,21 +51,11 @@ const [form, setForm] = useState({
                 await updateTransaction(user.uid, transaction.id, {
                     amount: amountNum,
                     walletId: form.walletId,
+                    debtNote: form.notes,
                     description: `${personName} mượn${form.notes ? ': ' + form.notes : ''}`
                 });
 
-                if (transaction.debtId && debts) {
-                    const debt = debts.find(d => d.id === transaction.debtId);
-                    if (debt) {
-                        const currentRepaid = debt.repaidAmount || 0;
-                        const newStatus = currentRepaid >= amountNum ? 'paid' : 'active';
-                        await updateDebt(user.uid, transaction.debtId, {
-                            totalAmount: amountNum,
-                            notes: form.notes,
-                            status: newStatus
-                        });
-                    }
-                }
+
             } else if (transaction.type === 'loan_repaid') {
                 const personMatch = transaction.description?.match(/^(.+?) trả nợ/);
                 const personName = personMatch ? personMatch[1] : '';
@@ -77,17 +65,7 @@ const [form, setForm] = useState({
                     description: `${personName} trả nợ${form.notes ? ': ' + form.notes : ''}`
                 });
 
-                if (transaction.debtId && diff !== 0 && debts) {
-                    const debt = debts.find(d => d.id === transaction.debtId);
-                    if (debt) {
-                        const newRepaidAmount = Math.max(0, (debt.repaidAmount || 0) + diff);
-                        const newStatus = newRepaidAmount >= debt.totalAmount ? 'paid' : 'active';
-                        await updateDebt(user.uid, transaction.debtId, {
-                            repaidAmount: newRepaidAmount,
-                            status: newStatus
-                        });
-                    }
-                }
+
             } else if (transaction.type === 'installment_repaid') {
                 await updateTransaction(user.uid, transaction.id, {
                     amount: amountNum,
@@ -95,10 +73,7 @@ const [form, setForm] = useState({
                     description: form.notes.trim() || transaction.description
                 });
 
-                const txMonthStr = transaction.date ? `${new Date(transaction.date).getFullYear()}-${String(new Date(transaction.date).getMonth() + 1).padStart(2, '0')}` : null;
-                if (transaction.installmentId && txMonthStr && diff !== 0) {
-                    await updateInstallmentPartialPayment(user.uid, transaction.installmentId, txMonthStr, diff);
-                }
+
             }
             if (onSuccess) {
                 let updatedDescription = transaction.description;

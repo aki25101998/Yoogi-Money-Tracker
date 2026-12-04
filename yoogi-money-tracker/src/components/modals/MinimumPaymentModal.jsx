@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Calendar, Wallet, ChevronDown } from 'lucide-react';
-import { addTransaction, updateInstallmentPartialPayment, deleteTransaction } from '../../utils/supabaseHelpers';
+import { addTransaction } from '../../utils/supabaseHelpers';
 
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
@@ -67,29 +67,14 @@ const [form, setForm] = useState({
                 description: finalDescription,
                 categoryId: matchedCategoryId,
                 subcategoryId: isPaying ? 'tra_gop' : '',
-                date: new Date(form.date).toISOString(),
+                date: form.date,
                 time: `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`,
                 walletId: form.walletId,
-                installmentId: item.id
+                installmentId: item.id,
+                paymentMonth: monthStr
             };
 
-            let createdTxn = null;
-            try {
-                createdTxn = await addTransaction(user.uid, transactionData);
-
-                if (monthStr && item?.id) {
-                    await updateInstallmentPartialPayment(user.uid, item.id, monthStr, amountNum);
-                }
-            } catch (innerErr) {
-                if (createdTxn?.id) {
-                    try {
-                        await deleteTransaction(user.uid, createdTxn.id, createdTxn);
-                    } catch (rollbackErr) {
-                        console.error('Failed to rollback transaction:', rollbackErr);
-                    }
-                }
-                throw innerErr;
-            }
+            await addTransaction(user.uid, transactionData);
 
             onClose();
             setForm({
@@ -183,9 +168,10 @@ const [form, setForm] = useState({
                             Hủy bỏ
                         </button>
                         <button
-                            type="submit"
+                            type="submit" disabled={isSubmitting} aria-busy={isSubmitting}
                             className="flex-1 py-3.5 bg-orange-500 hover:bg-orange-600 text-white rounded-xl font-bold shadow-lg shadow-orange-500/30 transition-colors"
                         >
+                            {isSubmitting && <span aria-hidden="true" className="pointer-events-none mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent align-middle" />}
                             Xác nhận
                         </button>
                     </div>

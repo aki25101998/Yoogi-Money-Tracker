@@ -1,3 +1,4 @@
+import { getLocalDateStr } from '../../utils/dates';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Calendar, Trash2, Pencil, Check, ChevronDown, RefreshCw } from 'lucide-react';
@@ -24,7 +25,7 @@ const [activeTab, setActiveTab] = useState('active'); // active, paid, history
     const startEdit = async (debt) => {
         setEditingDebtId(debt.id);
         const debtDate = debt.date || debt.createdAt || new Date().toISOString();
-        const formattedDate = new Date(debtDate).toISOString().split('T')[0];
+        const formattedDate = getLocalDateStr(debtDate);
         setEditForm({ amount: debt.totalAmount, walletId: '', notes: debt.notes || '', date: formattedDate });
         
         if (user) {
@@ -47,24 +48,26 @@ const [activeTab, setActiveTab] = useState('active'); // active, paid, history
             const currentRepaid = debt.repaidAmount || 0;
             const newStatus = currentRepaid >= amountNum ? 'paid' : 'active';
             
-            await updateDebt(user.uid, debt.id, {
-                totalAmount: amountNum,
-                repaidAmount: currentRepaid,
-                notes: editForm.notes,
-                status: newStatus,
-                date: new Date(editForm.date).toISOString()
-            });
-
             const txn = await getTransactionByDebtId(user.uid, debt.id);
             if (txn) {
                 await updateTransaction(user.uid, txn.id, {
                     amount: amountNum,
                     walletId: editForm.walletId,
-                    description: `${debt.personName} mượn: ${editForm.notes}`,
-                    date: new Date(editForm.date).toISOString()
+                    description: debt.personName + ' mượn: ' + editForm.notes,
+                    debtNote: editForm.notes,
+                    date: editForm.date,
+                    time: txn.time || '12:00'
+                });
+            } else {
+                await updateDebt(user.uid, debt.id, {
+                    totalAmount: amountNum,
+                    repaidAmount: currentRepaid,
+                    notes: editForm.notes,
+                    status: newStatus,
+                    date: new Date(editForm.date + 'T12:00:00').toISOString()
                 });
             }
-            
+
             setEditingDebtId(null);
         } catch (err) {
             alert("Lỗi: " + err.message);
@@ -114,7 +117,7 @@ const [activeTab, setActiveTab] = useState('active'); // active, paid, history
         const notesMatch = (payment.description || payment.note || '').match(/trả nợ:?\s*(.*)/);
         const notes = notesMatch ? notesMatch[1] : '';
         const paymentDate = payment.date || new Date().toISOString();
-        const formattedDate = new Date(paymentDate).toISOString().split('T')[0];
+        const formattedDate = getLocalDateStr(paymentDate);
         setPaymentEditForm({ amount: payment.amount, walletId: payment.walletId, notes, date: formattedDate });
     };
 
@@ -126,61 +129,16 @@ const [activeTab, setActiveTab] = useState('active'); // active, paid, history
         if (!user) return;
         setIsSaving(true);
         try {
-            const oldAmount = payment.amount;
             const newAmountNum = parseFloat(paymentEditForm.amount) || 0;
-            const diff = newAmountNum - oldAmount;
 
             await updateTransaction(user.uid, payment.id, {
                 amount: newAmountNum,
                 walletId: paymentEditForm.walletId,
                 description: paymentEditForm.notes ? `${groupedDebt.personName} trả nợ ${paymentEditForm.notes}` : `${groupedDebt.personName} trả nợ`,
-                date: new Date(paymentEditForm.date).toISOString()
+                date: paymentEditForm.date,
+                time: payment.time || '12:00'
             });
 
-            if (diff !== 0) {
-                let amountToDistribute = Math.abs(diff);
-                
-                if (diff > 0) {
-                    const activeDebts = groupedDebt.debts
-                        .filter(d => d.status === 'active')
-                        .sort((a, b) => new Date(a.date || a.createdAt) - new Date(b.date || b.createdAt));
-                        
-                    for (const d of activeDebts) {
-                        if (amountToDistribute <= 0) break;
-                        const dRemaining = d.totalAmount - (d.repaidAmount || 0);
-                        if (dRemaining > 0) {
-                            const payAmount = Math.min(amountToDistribute, dRemaining);
-                            const newRepaidAmount = (d.repaidAmount || 0) + payAmount;
-                            const newStatus = newRepaidAmount >= d.totalAmount ? 'paid' : 'active';
-                            
-                            await updateDebt(user.uid, d.id, {
-                                repaidAmount: newRepaidAmount,
-                                status: newStatus
-                            });
-                            amountToDistribute -= payAmount;
-                        }
-                    }
-                } else {
-                    const allDebts = [...groupedDebt.debts].sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
-                    
-                    for (const d of allDebts) {
-                        if (amountToDistribute <= 0) break;
-                        const dRepaid = d.repaidAmount || 0;
-                        if (dRepaid > 0) {
-                            const deductAmount = Math.min(amountToDistribute, dRepaid);
-                            const newRepaidAmount = dRepaid - deductAmount;
-                            const newStatus = newRepaidAmount >= d.totalAmount ? 'paid' : 'active';
-                            
-                            await updateDebt(user.uid, d.id, {
-                                repaidAmount: newRepaidAmount,
-                                status: newStatus
-                            });
-                            amountToDistribute -= deductAmount;
-                        }
-                    }
-                }
-            }
-            
             setEditingPaymentId(null);
         } catch (err) {
             alert("Lỗi: " + err.message);
@@ -193,25 +151,6 @@ const [activeTab, setActiveTab] = useState('active'); // active, paid, history
         if (!user) return;
         if (window.confirm('Bạn có chắc muốn xóa lịch sử trả này? Dữ liệu nợ sẽ bị cộng ngược lại.')) {
             try {
-                let amountToDistribute = payment.amount;
-                const allDebts = [...groupedDebt.debts].sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
-                
-                for (const d of allDebts) {
-                    if (amountToDistribute <= 0) break;
-                    const dRepaid = d.repaidAmount || 0;
-                    if (dRepaid > 0) {
-                        const deductAmount = Math.min(amountToDistribute, dRepaid);
-                        const newRepaidAmount = dRepaid - deductAmount;
-                        const newStatus = newRepaidAmount >= d.totalAmount ? 'paid' : 'active';
-                        
-                        await updateDebt(user.uid, d.id, {
-                            repaidAmount: newRepaidAmount,
-                            status: newStatus
-                        });
-                        amountToDistribute -= deductAmount;
-                    }
-                }
-                
                 await deleteTransaction(user.uid, payment.id);
             } catch (err) {
                 alert("Lỗi: " + err.message);
@@ -228,10 +167,14 @@ const [activeTab, setActiveTab] = useState('active'); // active, paid, history
     const activeDebts = sortedDebts.filter(d => d.status === 'active');
     const paidDebts = sortedDebts.filter(d => d.status === 'paid');
 
-    const paymentHistory = transactions?.filter(t => 
-        t.type === 'loan_repaid' && 
-        (groupedDebt.debts.some(d => d.id === t.debtId) || (t.description || t.note || '').includes(groupedDebt.personName))
-    ).sort((a, b) => new Date(b.date) - new Date(a.date)) || [];
+    const paymentPrefix = (groupedDebt.personName || '').trim().toLowerCase() + ' trả nợ';
+    const debtIds = new Set(groupedDebt.debts.map(debt => debt.id));
+    const paymentHistory = transactions?.filter(t => {
+        if (t.type !== 'loan_repaid') return false;
+        if (t.debtId || t.installmentId) return debtIds.has(t.debtId || t.installmentId);
+        const note = (t.description || t.note || '').trim().toLowerCase();
+        return note === paymentPrefix || note.startsWith(paymentPrefix + ' ') || note.startsWith(paymentPrefix + ':');
+    }) || [];
 
     const handleTabChange = (tab) => {
         setActiveTab(tab);

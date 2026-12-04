@@ -91,3 +91,12 @@ export const updateInstallmentPartialPayment = async (userId, installmentId, mon
 };
 
 // ============================================================
+export const undoInstallmentMonth = async (userId, installmentId, month) => {
+    const { error } = await supabase.rpc('undo_installment_month', {
+        p_user_id: userId, p_installment_id: installmentId, p_month: month,
+        p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone
+    });
+    if (error) throw error;
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'transactions' }));
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'installments' }));
+};

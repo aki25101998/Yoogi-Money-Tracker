@@ -35,40 +35,19 @@ const BudgetProgressWidget = ({ transactions, categories, wallets, budgetSetting
         }
     };
 
-    // 1. Calculate base income and map expenses
-    const { totalIncome, categoryExpenses, baseIncomeTransactions } = useMemo(() => {
-        let income = 0;
-        const expenses = {};
-        const baseTxns = [];
+    const budgetTransactions = useMemo(() => {
+        const ids = budgetSettings?.walletIds ?? [];
+        return ids.length ? transactions.filter(txn => ids.includes(txn.walletId)) : transactions;
+    }, [transactions, budgetSettings?.walletIds]);
 
-        const validIncomeIds = budgetSettings?.incomeCategoryIds || [];
-        const validWalletIds = budgetSettings?.walletIds || [];
-        const applyWalletFilter = validWalletIds.length > 0;
-
-        transactions.forEach(t => {
-            if (applyWalletFilter && !validWalletIds.includes(t.walletId)) return;
-
-            const isIncomeMatch = isIncomeTransaction(t) && (
-                validIncomeIds.includes(t.categoryId) || 
-                (t.subcategoryId && validIncomeIds.includes(t.subcategoryId))
-            );
-
-            if (isIncomeMatch) {
-                income += Number(t.amount) || 0;
-                baseTxns.push(t);
-            } else if (isExpenseTransaction(t)) {
-                const amount = Number(t.amount) || 0;
-                const idToTrack = t.subcategoryId || t.categoryId;
-                if (idToTrack) {
-                    expenses[idToTrack] = (expenses[idToTrack] || 0) + amount;
-                }
-            }
-        });
-
-        baseTxns.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
-
-        return { totalIncome: income, categoryExpenses: expenses, baseIncomeTransactions: baseTxns };
-    }, [transactions, budgetSettings]);
+    const { totalIncome, baseIncomeTransactions } = useMemo(() => {
+        const ids = budgetSettings?.incomeCategoryIds ?? [];
+        const baseIncomeTransactions = budgetTransactions
+            .filter(txn => isIncomeTransaction(txn) && (ids.includes(txn.categoryId) || ids.includes(txn.subcategoryId)))
+            .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
+        const totalIncome = baseIncomeTransactions.reduce((sum, txn) => sum + (Number(txn.amount) || 0), 0);
+        return { totalIncome, baseIncomeTransactions };
+    }, [budgetTransactions, budgetSettings?.incomeCategoryIds]);
 
     // 2. Filter active portfolios
     const activePortfolios = useMemo(() => {
@@ -82,7 +61,7 @@ const BudgetProgressWidget = ({ transactions, categories, wallets, budgetSetting
         let stats = activePortfolios.map(portfolio => {
             const percentage = parseFloat(portfolio.percentage) || 0;
             const originalBudget = (totalIncome * percentage) / 100;
-            const spentAmount = transactions
+            const spentAmount = budgetTransactions
                 .filter(t => isTxnInPortfolio(t, portfolio))
                 .reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
             
@@ -123,7 +102,7 @@ const BudgetProgressWidget = ({ transactions, categories, wallets, budgetSetting
         }
 
         return stats;
-    }, [activePortfolios, totalIncome, categoryExpenses, isCrossBudgetEnabled]);
+    }, [activePortfolios, totalIncome, budgetTransactions, isCrossBudgetEnabled]);
 
     if (!activePortfolios || activePortfolios.length === 0) {
         return null;
@@ -251,7 +230,7 @@ const BudgetProgressWidget = ({ transactions, categories, wallets, budgetSetting
                 isOpen={!!selectedPortfolio}
                 onClose={() => setSelectedPortfolio(null)}
                 portfolio={selectedPortfolio}
-                transactions={transactions.filter(t => isTxnInPortfolio(t, selectedPortfolio))}
+                transactions={budgetTransactions.filter(t => isTxnInPortfolio(t, selectedPortfolio))}
                 categories={categories}
                 onEditTransaction={onEditTransaction}
                 onDeleteTransaction={onDeleteTransaction}

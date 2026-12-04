@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronDown } from 'lucide-react';
-import { updateDebt, addTransaction } from '../../utils/supabaseHelpers';
+import { recordDebtRepayment } from '../../utils/supabaseHelpers';
 import { formatCurrency } from '../../utils/formatters';
 import AmountInput from '../ui/AmountInput';
 
@@ -44,47 +44,18 @@ const [form, setForm] = useState({
             const amountNum = parseFloat(form.amount) || 0;
             if (amountNum <= 0) return;
             
-            const activeDebts = debt.debts
-                .filter(d => d.status === 'active')
-                .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt)); // oldest first
-
-            let amountToDistribute = amountNum;
-
-            for (const d of activeDebts) {
-                if (amountToDistribute <= 0) break;
-                
-                const dRemaining = d.totalAmount - (d.repaidAmount || 0);
-                if (dRemaining > 0) {
-                    const payAmount = Math.min(amountToDistribute, dRemaining);
-                    const newRepaidAmount = (d.repaidAmount || 0) + payAmount;
-                    const newStatus = newRepaidAmount >= d.totalAmount ? 'paid' : 'active';
-                    
-                    await updateDebt(user.uid, d.id, {
-                        repaidAmount: newRepaidAmount,
-                        status: newStatus
-                    });
-                    
-                    amountToDistribute -= payAmount;
-                }
-            }
-
             const matchedCategoryId = categories?.find(c => c.type === 'loan_repaid')?.id || 'loan_repaid';
-
-            // 2. Tạo giao dịch cộng tiền (loan_repaid)
-            const transactionData = {
-                type: 'loan_repaid',
+            const now = new Date();
+            const [year, month, day] = form.date.split('-').map(Number);
+            const date = new Date(year, month - 1, day, now.getHours(), now.getMinutes());
+            const description = debt.personName + ' trả nợ' + (form.notes ? ' ' + form.notes : '');
+            await recordDebtRepayment(user.uid, debt.debts.map(item => item.id), {
                 amount: amountNum,
-                description: form.notes ? `${debt.personName} trả nợ ${form.notes}` : `${debt.personName} trả nợ`,
+                note: description,
                 categoryId: matchedCategoryId,
-                subcategoryId: '',
-                date: new Date(form.date).toISOString(),
-                time: `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`,
-                walletId: form.walletId,
-            };
-            if (activeDebts.length > 0) {
-                transactionData.debtId = activeDebts[0].id;
-            }
-            await addTransaction(user.uid, transactionData);
+                date: date.toISOString(),
+                walletId: form.walletId
+            });
 
             onClose();
             setForm({
@@ -181,9 +152,10 @@ const [form, setForm] = useState({
                             Hủy bỏ
                         </button>
                         <button
-                            type="submit"
+                            type="submit" disabled={isSubmitting} aria-busy={isSubmitting}
                             className="flex-1 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold shadow-lg shadow-emerald-500/30 transition-colors"
                         >
+                            {isSubmitting && <span aria-hidden="true" className="pointer-events-none mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent align-middle" />}
                             Xác nhận
                         </button>
                     </div>

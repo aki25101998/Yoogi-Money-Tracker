@@ -16,11 +16,20 @@ vi.mock('../config/supabase', () => ({
 
 import { createSubscription } from '../services/coreService';
 
+const mockQuery = (range) => {
+    const query = { select: vi.fn(), eq: vi.fn(), order: vi.fn(), range };
+    query.select.mockReturnValue(query);
+    query.eq.mockReturnValue(query);
+    query.order.mockReturnValue(query);
+    fromMock.mockReturnValue(query);
+};
+
 describe('coreService createSubscription pagination', () => {
     beforeEach(() => {
         vi.stubGlobal('window', {
             addEventListener: vi.fn(),
             removeEventListener: vi.fn(),
+            dispatchEvent: vi.fn(),
         });
         vi.stubGlobal('document', {
             visibilityState: 'visible',
@@ -55,15 +64,7 @@ describe('coreService createSubscription pagination', () => {
             .mockResolvedValueOnce({ data: firstBatch, error: null })
             .mockResolvedValueOnce({ data: secondBatch, error: null });
 
-        fromMock.mockReturnValue({
-            select: () => ({
-                eq: () => ({
-                    order: () => ({
-                        range: rangeMock,
-                    }),
-                }),
-            }),
-        });
+        mockQuery(rangeMock);
 
         const received = await new Promise((resolve) => {
             const unsubscribe = createSubscription('transactions', 'user-1', (rows) => {
@@ -79,4 +80,38 @@ describe('coreService createSubscription pagination', () => {
         expect(received.rows[1249].id).toBe('txn-1249');
         received.unsubscribe();
     });
+    it('keeps the previous data when a refresh fails', async () => {
+        const callback = vi.fn();
+        mockQuery(vi.fn()
+            .mockResolvedValueOnce({ data: [{ id: 'saved' }], error: null })
+            .mockResolvedValueOnce({ data: null, error: new Error('offline') }));
+        const stop = createSubscription('transactions', 'user-1', callback);
+        try {
+            await vi.waitFor(() => expect(callback).toHaveBeenCalledWith([{ id: 'saved' }]));
+            const onMutation = window.addEventListener.mock.calls.find(([name]) => name === 'supabase_mutate')[1];
+            onMutation({ detail: 'transactions' });
+            await vi.waitFor(() => expect(window.dispatchEvent).toHaveBeenCalledTimes(1));
+            expect(callback).toHaveBeenCalledTimes(1);
+        } finally {
+            stop();
+        }
+    });
+
+    it('ignores out-of-order responses and responses after unsubscribe', async () => {
+        const requests = [];
+        mockQuery(vi.fn(() => new Promise(resolve => requests.push(resolve))));
+        const callback = vi.fn();
+        const stop = createSubscription('transactions', 'user-1', callback);
+        const onMutation = window.addEventListener.mock.calls.find(([name]) => name === 'supabase_mutate')[1];
+        onMutation({ detail: 'transactions' });
+        requests[1]({ data: [{ id: 'new' }] });
+        await vi.waitFor(() => expect(callback).toHaveBeenCalledWith([{ id: 'new' }]));
+        requests[0]({ data: [{ id: 'old' }] });
+        onMutation({ detail: 'transactions' });
+        stop();
+        requests[2]({ data: [{ id: 'after-stop' }] });
+        await Promise.resolve();
+        expect(callback).toHaveBeenCalledTimes(1);
+    });
+
 });

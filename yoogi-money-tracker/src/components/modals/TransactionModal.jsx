@@ -119,7 +119,7 @@ const defaultWallet = defaultWalletId || wallets?.find(w => w.isDefault)?.id || 
             setIsSubmitting(false);
         }
     };
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         
         let combinedDate = form.date;
@@ -142,7 +142,7 @@ const defaultWallet = defaultWalletId || wallets?.find(w => w.isDefault)?.id || 
             finalDescription = form.personName ? `${form.personName} trả nợ${form.description ? ': ' + form.description : ''}` : form.description;
         }
 
-        onSave({
+        await onSave({
             ...form,
             description: finalDescription,
             date: combinedDate,
@@ -314,7 +314,8 @@ const defaultWallet = defaultWalletId || wallets?.find(w => w.isDefault)?.id || 
                                 Xóa
                             </button>
                         )}
-                        <button type="submit" className="flex-[2] py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-200 dark:shadow-none transition-all flex items-center justify-center gap-2">
+                        <button type="submit" disabled={isSubmitting} aria-busy={isSubmitting} className="flex-[2] py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg shadow-emerald-200 dark:shadow-none transition-all flex items-center justify-center gap-2">
+                            {isSubmitting && <span aria-hidden="true" className="pointer-events-none mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent align-middle" />}
                             <Check className="w-5 h-5" />
                             {initialData && initialData.id ? 'Lưu thay đổi' : 'Lưu giao dịch'}
                         </button>

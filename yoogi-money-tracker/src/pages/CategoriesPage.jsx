@@ -347,11 +347,7 @@ const CategoriesPage = ({ user, categories, hideHeader = false }) => {
             if (confirmState.type === 'category') {
                 await deleteCategory(user.uid, confirmState.data.id);
             } else {
-                const parentCat = categories.find(c => c.id === confirmState.data.catId);
-                if (parentCat) {
-                    const newSubs = (parentCat.subcategories || []).filter(s => s.id !== confirmState.data.sub.id);
-                    await updateCategory(user.uid, confirmState.data.catId, { subcategories: newSubs });
-                }
+                await deleteCategory(user.uid, confirmState.data.catId, confirmState.data.sub.id);
             }
         } catch (err) {
             alert('Lỗi xóa: ' + err.message);
@@ -363,7 +359,7 @@ const CategoriesPage = ({ user, categories, hideHeader = false }) => {
     const handleLoadDefaultCategories = async () => {
         if (!user || isApplyingDefaults) return;
 
-        if (window.confirm("BẠN CÓ CHẮC CHẮN? Toàn bộ danh mục hiện tại của bạn sẽ bị XÓA và thay thế bằng danh mục mặc định chuẩn của Yoogi. Hành động này không thể hoàn tác!")) {
+        if (window.confirm("Áp dụng danh mục mặc định của Yoogi và giữ các danh mục hiện có không khớp mẫu?")) {
             setIsApplyingDefaults(true);
             try {
                 const added = await applyDefaultCategories(user.uid);

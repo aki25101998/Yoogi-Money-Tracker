@@ -1,14 +1,26 @@
 import { supabase } from '../config/supabase';
 import { mapToCamelCase, mapToSnakeCase, createSubscription } from './coreService';
-import { deleteDebt } from './debtService';
-import { updateInstallmentPartialPayment } from './installmentService';
-import { getInstallmentPaymentMonth } from '../utils/transactionUtils';
+
+const notifyTransactionChange = (action, relatedTables = []) => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: { table: 'transactions', action } }));
+    relatedTables.forEach(table => window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: table })));
+};
+
+const validateTransfer = ({ type, walletId, transferTo, amount }) => {
+    if (type === 'transfer' && (!walletId || !transferTo || walletId === transferTo
+        || !Number.isFinite(Number(amount)) || Number(amount) <= 0)) {
+        throw new Error('Chọn hai ví khác nhau và nhập số tiền lớn hơn 0.');
+    }
+};
 
 const validateAmount = (amount) => {
     if (amount == null || amount === '' || !Number.isFinite(Number(amount)) || Number(amount) < 0) {
         throw new Error('Số tiền giao dịch phải là số hữu hạn và không được âm.');
     }
 };
+
+const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 // TRANSACTIONS
 // ============================================================
@@ -42,6 +54,7 @@ export const subscribeTransactions = (userId, callback) => createSubscription('t
 // ĐẢM BẢO LUÔN CÓ dispatchEvent('supabase_mutate') SAU KHI THÀNH CÔNG.
 // ==========================================
 export const addTransaction = async (userId, data) => {
+    validateTransfer(data);
     validateAmount(data.amount);
     const toSave = { ...data };
     if (toSave.description !== undefined) {
@@ -68,18 +81,21 @@ export const addTransaction = async (userId, data) => {
     if (toSave.categoryId === '') toSave.categoryId = null;
     if (toSave.subcategoryId === '') toSave.subcategoryId = null;
     if (toSave.walletId === '') toSave.walletId = null;
-    const { data: result, error } = await supabase.from('transactions').insert([mapToSnakeCase({ ...toSave, user_id: userId })]).select().single();
+    const payload = mapToSnakeCase({ ...toSave, user_id: userId });
+    const isInstallmentPayment = payload.installment_id && payload.payment_month
+        && ['installment_repaid', 'loan_repaid'].includes(payload.type);
+    const { data: result, error } = isInstallmentPayment
+        ? await supabase.rpc('create_installment_payment_atomic', {
+            p_user_id: userId, p_transaction: payload, p_time_zone: timeZone()
+        })
+        : await supabase.from('transactions').insert([payload]).select().single();
     if (error) throw error;
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { 
-        detail: { table: 'transactions', action: `Thêm giao dịch ${toSave.note || ''}`.trim() }
-    }));
+    notifyTransactionChange(('Thêm giao dịch ' + (toSave.note || '')).trim(), isInstallmentPayment ? ['installments'] : []);
     return mapToCamelCase(result);
 };
 export const updateTransaction = async (userId, id, updates) => {
+    validateTransfer(updates);
     if (updates.amount !== undefined) validateAmount(updates.amount);
-    // Lấy transaction cũ để so sánh diff nếu là trả góp
-    const { data: oldTxn } = await supabase.from('transactions').select('*').eq('id', id).eq('user_id', userId).single();
-
     const toSave = { ...updates };
     if (toSave.description !== undefined) {
         toSave.note = toSave.description;
@@ -102,95 +118,36 @@ export const updateTransaction = async (userId, id, updates) => {
     if (toSave.categoryId === '') toSave.categoryId = null;
     if (toSave.subcategoryId === '') toSave.subcategoryId = null;
     if (toSave.walletId === '') toSave.walletId = null;
-    const { data: result, error } = await supabase.from('transactions').update(mapToSnakeCase(toSave)).eq('id', id).eq('user_id', userId).select().single();
+    const { data, error } = await supabase.rpc('update_transaction_atomic', {
+        p_user_id: userId, p_id: id, p_updates: mapToSnakeCase(toSave), p_time_zone: timeZone()
+    });
     if (error) throw error;
-    
-    // Cập nhật chênh lệch cho trả góp và khoản nợ
-    if (oldTxn && updates.amount !== undefined) {
-        const diffAmount = updates.amount - oldTxn.amount;
-        if (diffAmount !== 0) {
-            if ((oldTxn.type === 'installment_repaid' || (oldTxn.type === 'loan_repaid' && oldTxn.installment_id)) && oldTxn.installment_id) {
-                const txMonthStr = getInstallmentPaymentMonth(mapToCamelCase(oldTxn));
-                if (txMonthStr) {
-                    await updateInstallmentPartialPayment(userId, oldTxn.installment_id, txMonthStr, diffAmount);
-                }
-            } else if (oldTxn.type === 'loan_repaid' && oldTxn.debt_id) {
-                await supabase.rpc('update_debt_repayment_atomic', {
-                    p_user_id: userId, p_debt_id: oldTxn.debt_id, p_diff_amount: diffAmount
-                });
-                if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
-            }
-        }
-    }
-
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { 
-        detail: { table: 'transactions', action: `Cập nhật giao dịch ${toSave.note || ''}`.trim() }
-    }));
-    return result;
+    const relatedTables = [];
+    if (data?.installment_id) relatedTables.push('installments', 'debts');
+    else if (data?.debt_id) relatedTables.push('debts');
+    notifyTransactionChange(('Cập nhật giao dịch ' + (toSave.note || '')).trim(), relatedTables);
+    return data;
 };
-export const deleteTransaction = async (userId, id, txn = null) => {
-    let txnToDelete = txn;
-    if (!txnToDelete) {
-        const { data } = await supabase.from('transactions').select('*').eq('id', id).eq('user_id', userId).single();
-        if (data) txnToDelete = mapToCamelCase(data);
-    }
 
-    if (txnToDelete) {
-        if (txnToDelete.type === 'loan_repaid' && txnToDelete.debtId) {
-            await supabase.rpc('update_debt_repayment_atomic', {
-                p_user_id: userId, p_debt_id: txnToDelete.debtId, p_diff_amount: -txnToDelete.amount
-            });
-            if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
-        } else if (txnToDelete.type === 'loan_given' && (txnToDelete.debtId || txnToDelete.installmentId)) {
-            return await deleteDebt(userId, txnToDelete.debtId || txnToDelete.installmentId);
-        } else if ((txnToDelete.type === 'installment_repaid' || (txnToDelete.type === 'loan_repaid' && txnToDelete.installmentId)) && txnToDelete.installmentId) {
-            const txMonthStr = getInstallmentPaymentMonth(txnToDelete);
-            if (txMonthStr) {
-                await updateInstallmentPartialPayment(userId, txnToDelete.installmentId, txMonthStr, -txnToDelete.amount);
-            }
-        }
-    }
+export const deleteTransaction = (userId, id) => deleteMultipleTransactions(userId, [id]);
 
-    const result = await supabase.from('transactions').delete().eq('id', id).eq('user_id', userId);
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { 
-        detail: { table: 'transactions', action: `Xóa giao dịch ${txnToDelete ? (txnToDelete.note || txnToDelete.description || '') : ''}`.trim() }
-    }));
-    return result;
-};
 export const getTransactionByDebtId = async (userId, debtId) => {
-    const { data } = await supabase.from('transactions')
+    const { data, error } = await supabase.from('transactions')
         .select('*')
         .eq('user_id', userId)
         .or('debt_id.eq.' + debtId + ',installment_id.eq.' + debtId)
         .eq('type', 'loan_given')
         .limit(1);
-    return data && data.length > 0 ? mapToCamelCase(data[0]) : null;
+    if (error) throw error;
+    return data?.length ? mapToCamelCase(data[0]) : null;
 };
 export const deleteMultipleTransactions = async (userId, ids) => {
-    // Revert side effects for loan and installment repayments
-    const { data: txnsToRevert } = await supabase.from('transactions').select('*').in('id', ids).eq('user_id', userId);
-    if (txnsToRevert && txnsToRevert.length > 0) {
-        for (const t of txnsToRevert) {
-            const txn = mapToCamelCase(t);
-            if (txn.type === 'loan_repaid' && txn.debtId) {
-                await supabase.rpc('update_debt_repayment_atomic', {
-                    p_user_id: userId, p_debt_id: txn.debtId, p_diff_amount: -txn.amount
-                });
-                if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
-            } else if ((txn.type === 'installment_repaid' || (txn.type === 'loan_repaid' && txn.installmentId)) && txn.installmentId) {
-                const txMonthStr = getInstallmentPaymentMonth(txn);
-                if (txMonthStr) {
-                    await updateInstallmentPartialPayment(userId, txn.installmentId, txMonthStr, -txn.amount);
-                }
-            } else if (txn.type === 'loan_given' && (txn.debtId || txn.installmentId)) {
-                await deleteDebt(userId, txn.debtId || txn.installmentId);
-            }
-        }
-    }
-
-    const result = await supabase.from('transactions').delete().in('id', ids).eq('user_id', userId);
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'transactions' }));
-    return result;
+    if (!ids.length) return;
+    const { error } = await supabase.rpc('delete_transactions_atomic', {
+        p_user_id: userId, p_ids: ids, p_time_zone: timeZone()
+    });
+    if (error) throw error;
+    notifyTransactionChange('Xóa giao dịch', ['debts', 'installments']);
 };
 
 // ============================================================
@@ -200,6 +157,8 @@ export const subscribeRecurringTransactions = (userId, callback) => createSubscr
     callback(data.map(rt => ({
         ...rt,
         description: rt.note || rt.description || '',
+        intervalUnit: rt.intervalUnit ?? rt.frequency,
+        intervalValue: rt.intervalValue ?? 1,
     })));
 }, 'next_date', true);
 export const addRecurringTransaction = async (userId, data) => {
@@ -208,7 +167,11 @@ export const addRecurringTransaction = async (userId, data) => {
         toSave.note = toSave.description;
         delete toSave.description;
     }
-    return await supabase.from('recurring_transactions').insert([mapToSnakeCase({ ...toSave, user_id: userId })]);
+    const { error } = await supabase.from('recurring_transactions').insert([mapToSnakeCase({
+        ...toSave, frequency: toSave.intervalUnit, user_id: userId
+    })]);
+    if (error) throw error;
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'recurring_transactions' }));
 };
 
 export const updateRecurringTransaction = async (userId, id, updates) => {
@@ -219,28 +182,21 @@ export const updateRecurringTransaction = async (userId, id, updates) => {
     }
     return await supabase.from('recurring_transactions').update(mapToSnakeCase(toSave)).eq('id', id).eq('user_id', userId);
 };
-export const deleteRecurringTransaction = async (userId, id) => await supabase.from('recurring_transactions').delete().eq('id', id).eq('user_id', userId);
+export const deleteRecurringTransaction = async (userId, id) => {
+    const { error } = await supabase.from('recurring_transactions').delete().eq('id', id).eq('user_id', userId);
+    if (error) throw error;
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'recurring_transactions' }));
+};
 
-export const executeRecurringTransactionRPC = async (userId, recurringId, occurrenceId, transactionData, expectedNextDate, newNextDate) => {
-    const { data, error } = await supabase.rpc('execute_recurring_transaction', {
-        p_user_id: userId,
-        p_recurring_id: recurringId,
-        p_occurrence_id: occurrenceId,
-        p_transaction_data: mapToSnakeCase(transactionData),
-        p_expected_next_date: expectedNextDate,
-        p_new_next_date: newNextDate
+export const recordRecurringOccurrences = async (userId, scheduleId, batch) => {
+    const { data, error } = await supabase.rpc('record_recurring_occurrences', {
+        p_user_id: userId, p_schedule_id: scheduleId, p_dates: batch.dates,
+        p_next_date: batch.nextDate, p_anchor_day: batch.anchorDay
     });
     if (error) throw error;
-    if (data && data.success) {
-        if (typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('supabase_mutate', { 
-                detail: { table: 'transactions', action: 'Tự động tạo giao dịch định kỳ' }
-            }));
-            window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'recurring_transactions' }));
-        }
-    }
+    if (data > 0) notifyTransactionChange('Tự động tạo giao dịch định kỳ', ['recurring_transactions']);
     return data;
 };
 
 // ============================================================
-export const processCorrections = async (userId, data) => { return data; };
+export const processCorrections = async (userId, data) => { return data; };

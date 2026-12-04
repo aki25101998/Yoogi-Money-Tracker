@@ -33,7 +33,7 @@ export default function App() {
     const {
         installments, transactions, categories, aiMemories, abbreviations,
         wallets, payers, debtors, debts, recurringTransactions, lenders,
-        budgetSettings, budgetPortfolios, userSettings, isDataLoading,
+        budgetSettings, budgetPortfolios, userSettings, isDataLoading, loadError,
         dailyBudgetSettings, setDailyBudgetSettings, isOffline
     } = useAppData(user);
 
@@ -458,6 +458,11 @@ export default function App() {
                 </>
             )}
 
+            {user && loadError && (
+                <p role="status" className="fixed bottom-24 left-1/2 z-50 w-max max-w-[90vw] -translate-x-1/2 rounded-lg bg-amber-100 px-4 py-2 text-sm text-amber-900 shadow">
+                    Chưa tải được toàn bộ dữ liệu. Ứng dụng sẽ thử lại.
+                </p>
+            )}
             <GlobalErrorBanner />
         </Layout>
     );

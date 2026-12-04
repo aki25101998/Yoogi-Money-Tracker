@@ -1,19 +1,14 @@
 import { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { supabase } from '../config/supabase';
-
-const isMobileOrWebView = () => {
-    return /Android|webOS|iPhone|iPad|iPod|Opera Mini/i.test(navigator.userAgent)
-        || window.innerWidth <= 768
-        || 'ontouchstart' in window;
-};
 
 export const useAuth = () => {
     const [user, setUser] = useState(null);
     const [isAuthLoading, setIsAuthLoading] = useState(true);
 
     useEffect(() => {
-        if (window.Capacitor || navigator.userAgent.includes('Capacitor')) {
+        if (Capacitor.isNativePlatform()) {
             GoogleAuth.initialize({
                 clientId: '634476807825-pa9k25klhpspqupgdgs2b9q3utjdk663.apps.googleusercontent.com',
                 scopes: ['profile', 'email'],
@@ -47,13 +42,14 @@ export const useAuth = () => {
 
     const handleGoogleLogin = async () => {
         try {
-            if (isMobileOrWebView()) {
+            if (Capacitor.isNativePlatform()) {
                 const googleUser = await GoogleAuth.signIn();
                 if (googleUser && googleUser.authentication) {
-                    await supabase.auth.signInWithIdToken({
+                    const { error } = await supabase.auth.signInWithIdToken({
                         provider: 'google',
                         token: googleUser.authentication.idToken,
                     });
+                    if (error) throw error;
                 } else {
                     throw new Error("Không lấy được token xác thực từ Google.");
                 }
@@ -70,7 +66,10 @@ export const useAuth = () => {
     };
 
     const handleLogout = async () => {
-        try { await supabase.auth.signOut(); } catch (error) { console.error("Logout Error:", error); }
+        try {
+            const { error } = await supabase.auth.signOut();
+            if (error) throw error;
+        } catch (error) { console.error("Logout Error:", error); }
     };
 
     return { user, isAuthLoading, handleGoogleLogin, handleLogout };

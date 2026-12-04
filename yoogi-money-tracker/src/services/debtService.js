@@ -35,26 +35,48 @@ export const addDebt = async (userId, data) => {
     return mapToCamelCase(result);
 };
 
+export const recordDebtRepayment = async (userId, debtIds, payment) => {
+    const { data, error } = await supabase.rpc('record_debt_repayment', {
+        p_user_id: userId, p_debt_ids: debtIds, p_payment: mapToSnakeCase(payment)
+    });
+    if (error) throw error;
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('supabase_mutate', {
+            detail: { table: 'transactions', action: 'Nhận tiền trả nợ' }
+        }));
+        window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
+    }
+    return (data || []).map(row => ({ ...mapToCamelCase(row), description: row.note || '' }));
+};
+
 export const markDebtPaidAtomic = async (userId, debtId, walletId) => {
     const { data, error } = await supabase.rpc('mark_debt_paid_atomic', {
-        p_user_id: userId,
-        p_debt_id: debtId,
-        p_wallet_id: walletId
+        p_user_id: userId, p_debt_id: debtId, p_wallet_id: walletId
     });
-
     if (error) throw error;
-    if (!data.success) {
-        throw new Error(data.message || data.error || 'Thanh toán thất bại');
-    }
-
-    if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
-        window.dispatchEvent(new CustomEvent('supabase_mutate', { 
-            detail: { table: 'transactions', action: 'Thanh toán toàn bộ nợ' }
-        }));
-    }
-
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'transactions' }));
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
     return data;
+};
+
+export const createLoan = async (userId, loan) => {
+    const { data, error } = await supabase.rpc('create_loan_atomic', {
+        p_user_id: userId, p_loan: mapToSnakeCase(loan)
+    });
+    if (error) throw error;
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: { table: 'transactions', action: 'Cho vay' } }));
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
+    return { ...mapToCamelCase(data), description: data.note || '' };
+};
+
+export const renameDebtorGroup = async (userId, oldName, newName, debtorId) => {
+    const { error } = await supabase.rpc('rename_debtor_group', {
+        p_user_id: userId, p_old_name: oldName, p_new_name: newName, p_debtor_id: debtorId ?? null
+    });
+    if (error) throw error;
+    for (const table of ['debtors', 'debts', 'transactions']) {
+        window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: table }));
+    }
 };
 
 export const updateDebt = async (userId, id, updates) => {
@@ -84,22 +106,14 @@ export const updateDebt = async (userId, id, updates) => {
 };
 
 export const deleteDebt = async (userId, id) => {
-    // Xóa các giao dịch liên quan đến khoản nợ này trước
-    const { error: err1 } = await supabase.from('transactions').delete().eq('debt_id', id).eq('user_id', userId);
-    if (err1) throw err1;
-    // Cleanup cũ do mapping sai trước đây (lưu debtId vào installment_id)
-    const { error: err2 } = await supabase.from('transactions').delete().eq('installment_id', id).in('type', ['loan_given', 'loan_repaid', 'debt']).eq('user_id', userId);
-    if (err2) throw err2;
-    
-    const result = await supabase.from('debts').delete().eq('id', id).eq('user_id', userId);
-    if (result.error) throw result.error;
+    const { error } = await supabase.rpc('delete_debt_atomic', { p_user_id: userId, p_debt_id: id });
+    if (error) throw error;
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'transactions' }));
         window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'debts' }));
     }
-    return result;
 };
 
 // ============================================================
 // PAYERS, DEBTORS, LENDERS
-// ============================================================
+// ============================================================

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronDown } from 'lucide-react';
 import AmountInput from '../ui/AmountInput';
-import { addDebt, addTransaction } from '../../utils/supabaseHelpers';
+import { createLoan } from '../../utils/supabaseHelpers';
 
 const AddDebtModal = ({ isOpen, onClose, user, wallets, payers, onAddPayer }) => {
 const [form, setForm] = useState({
@@ -49,29 +49,13 @@ const [form, setForm] = useState({
         try {
             const amountNum = parseFloat(form.amount) || 0;
             
-            // 1. Tạo khoản nợ trong bảng debts
-            const debtData = {
-                personName: form.personName,
-                totalAmount: amountNum,
-                repaidAmount: 0,
-                status: 'active',
-                date: new Date(form.date).toISOString()
-            };
-            const docRef = await addDebt(user.uid, debtData);
-
-            // 2. Tạo giao dịch trừ tiền (loan_given)
-            const transactionData = {
-                type: 'loan_given',
-                amount: amountNum,
-                description: `${form.personName} mượn: ${form.notes}`,
-                categoryId: 'loan_given', // We can use a virtual category or rely on type
-                subcategoryId: '',
-                date: new Date(form.date).toISOString(),
-                time: `${String(new Date().getHours()).padStart(2, '0')}:${String(new Date().getMinutes()).padStart(2, '0')}`,
-                walletId: form.walletId,
-                debtId: docRef.id
-            };
-            await addTransaction(user.uid, transactionData);
+            const [year, month, day] = form.date.split('-').map(Number);
+            const now = new Date();
+            const date = new Date(year, month - 1, day, now.getHours(), now.getMinutes());
+            await createLoan(user.uid, {
+                personName: form.personName, amount: amountNum, note: form.notes,
+                walletId: form.walletId, date: date.toISOString()
+            });
 
             onClose();
             setForm({
@@ -178,9 +162,10 @@ const [form, setForm] = useState({
                             Hủy bỏ
                         </button>
                         <button
-                            type="submit"
+                            type="submit" disabled={isSubmitting} aria-busy={isSubmitting}
                             className="flex-1 py-3.5 bg-emerald-500 hover:bg-emerald-600 text-white rounded-xl font-bold shadow-lg shadow-emerald-500/30 transition-colors"
                         >
+                            {isSubmitting && <span aria-hidden="true" className="pointer-events-none mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent align-middle" />}
                             Xác nhận
                         </button>
                     </div>

@@ -1,3 +1,4 @@
+import { getLocalDateStr } from '../utils/dates';
 import { useMemo } from 'react';
 import { isExpenseTransaction, isInstallmentPayment } from '../utils/transactionUtils';
 
@@ -47,7 +48,8 @@ export const useDashboardStats = ({
 
     const filteredTransactions = useMemo(() => {
         return transactions.filter(t => {
-            if (!t.date) return false;
+            const tDateOnly = getLocalDateStr(t.date);
+            if (!tDateOnly) return false;
             if (selectedWalletIds.length > 0) {
                 if (t.type === 'transfer') {
                     if (!selectedWalletIds.includes(t.walletId) && !selectedWalletIds.includes(t.transferTo)) return false;
@@ -56,14 +58,13 @@ export const useDashboardStats = ({
                 }
             }
 
-            const tDateOnly = t.date ? t.date.split('T')[0] : '';
             if (dateRange.start && tDateOnly < dateRange.start) return false;
             if (dateRange.end && tDateOnly > dateRange.end) return false;
 
             return true;
         }).sort((a, b) => {
             const getDateTime = (txn) => {
-                let dateStr = txn.date ? txn.date.split('T')[0] : '';
+                let dateStr = getLocalDateStr(txn.date);
                 let timeStr = '';
                 if (txn.time) {
                     timeStr = txn.time;
@@ -132,8 +133,8 @@ export const useDashboardStats = ({
 
     const budgetTransactions = useMemo(() => {
         return transactions.filter(t => {
-            if (!t.date) return false;
-            const tDateOnly = t.date ? t.date.split('T')[0] : '';
+            const tDateOnly = getLocalDateStr(t.date);
+            if (!tDateOnly) return false;
             if (dateRange.start && tDateOnly < dateRange.start) return false;
             if (dateRange.end && tDateOnly > dateRange.end) return false;
             return true;

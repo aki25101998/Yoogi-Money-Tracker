@@ -1,5 +1,5 @@
 import { supabase } from '../config/supabase';
-import { mapToCamelCase, mapToSnakeCase, createSubscription } from './coreService';
+import { mapToSnakeCase, createSubscription, saveDisplayOrder } from './coreService';
 import { DEFAULT_CATEGORIES, DEFAULT_WALLETS } from '../utils/defaultCategories';
 
 
@@ -112,7 +112,8 @@ export const ensureRequiredCategories = async (userId) => {
                 missing.push(mapToSnakeCase(req));
             }
         }
-        if (missing.length > 0) {
+
+        if (missing.length > 0) {
             await supabase.from('categories').insert(missing);
             if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'categories' }));
         }
@@ -135,65 +136,19 @@ export const updateCategory = async (userId, id, updates) => {
     if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'categories' }));
     return result;
 };
-export const deleteCategory = async (userId, id) => {
-    const result = await supabase.from('categories').delete().eq('id', id).eq('user_id', userId);
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'categories' }));
-    return result;
-};
-export const updateCategoryOrder = async (userId, orderedIds) => {
-    // Bulk update not directly supported in single call easily without RPC, so we do it in a loop
-    for (let i = 0; i < orderedIds.length; i++) {
-        await supabase.from('categories').update({ order: i }).eq('id', orderedIds[i]).eq('user_id', userId);
+export const deleteCategory = async (userId, id, childId = null) => {
+    const { error } = await supabase.rpc('delete_category_safely', {
+        p_user_id: userId, p_id: id, p_child_id: childId
+    });
+    if (error) throw error;
+    for (const table of ['categories', 'transactions', 'recurring_transactions']) {
+        window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: table }));
     }
-    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'categories' }));
 };
 
-// ============================================================
-export const applyDefaultCategories = async (userId) => {
-    // 1. Fetch old categories to build a mapping
-    const { data: oldCategories } = await supabase.from('categories').select('id, name, type').eq('user_id', userId);
+export const updateCategoryOrder = (userId, orderedIds) => saveDisplayOrder(userId, 'categories', orderedIds);
 
-    // 2. Insert new default categories and get their generated IDs
-    const categoriesToInsert = DEFAULT_CATEGORIES.map(cat => ({
-        name: cat.name,
-        icon: cat.icon,
-        type: cat.type,
-        order: cat.order,
-        subcategories: cat.subcategories,
-        user_id: userId
-    }));
-    
-    const { data: newCategories, error: insError } = await supabase.from('categories')
-        .insert(mapToSnakeCase(categoriesToInsert))
-        .select('id, name, type');
-
-    if (insError) {
-        console.error("Insert error:", insError);
-        throw new Error("Không thể thêm danh mục mới: " + insError.message);
-    }
-
-    // 3. Remap existing transactions to new categories based on matching name & type
-    if (oldCategories && oldCategories.length > 0 && newCategories) {
-        for (const oldCat of oldCategories) {
-            const matchingNew = newCategories.find(c => c.name === oldCat.name && c.type === oldCat.type);
-            if (matchingNew) {
-                await supabase.from('transactions')
-                    .update({ category_id: matchingNew.id })
-                    .eq('category_id', oldCat.id)
-                    .eq('user_id', userId);
-            }
-        }
-        
-        // 4. Delete old categories safely
-        const oldIds = oldCategories.map(c => c.id);
-        const { error: delError } = await supabase.from('categories').delete().in('id', oldIds);
-        if (delError) console.error("Delete error:", delError);
-    }
-
-    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'categories' }));
-    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'transactions' }));
-    return categoriesToInsert.length;
-};
+export const applyDefaultCategories = (userId) => applyCategoryTemplate(userId, DEFAULT_CATEGORIES);
 
 export const getCategoryTemplates = async (userId) => {
     const { data, error } = await supabase
@@ -235,46 +190,11 @@ export const deleteCategoryTemplate = async (userId, id) => {
     if (error) throw error;
 };
 
-export const applyCategoryTemplate = async (userId, categoriesToInsert) => {
-    // 1. Fetch old categories
-    const { data: oldCategories } = await supabase.from('categories').select('id, name, type').eq('user_id', userId);
-
-    // 2. Insert new categories from template and get their IDs
-    const toInsert = categoriesToInsert.map(cat => ({
-        name: cat.name,
-        icon: cat.icon,
-        type: cat.type,
-        order: cat.order,
-        subcategories: cat.subcategories,
-        user_id: userId
-    }));
-    
-    const { data: newCategories, error: insError } = await supabase.from('categories')
-        .insert(mapToSnakeCase(toInsert))
-        .select('id, name, type');
-
-    if (insError) {
-        throw new Error("Không thể thêm danh mục mới: " + insError.message);
-    }
-
-    // 3. Remap transactions
-    if (oldCategories && oldCategories.length > 0 && newCategories) {
-        for (const oldCat of oldCategories) {
-            const matchingNew = newCategories.find(c => c.name === oldCat.name && c.type === oldCat.type);
-            if (matchingNew) {
-                await supabase.from('transactions')
-                    .update({ category_id: matchingNew.id })
-                    .eq('category_id', oldCat.id)
-                    .eq('user_id', userId);
-            }
-        }
-        
-        // 4. Delete old categories safely
-        const oldIds = oldCategories.map(c => c.id);
-        const { error: delError } = await supabase.from('categories').delete().in('id', oldIds);
-        if (delError) console.error("Delete error:", delError);
-    }
-
+export const applyCategoryTemplate = async (userId, categories) => {
+    const { data, error } = await supabase.rpc('apply_category_template_atomic', {
+        p_user_id: userId, p_categories: categories
+    });
+    if (error) throw error;
     window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'categories' }));
-    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'transactions' }));
+    return data;
 };

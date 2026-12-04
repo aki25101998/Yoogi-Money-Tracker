@@ -1,3 +1,5 @@
+import { getLocalDateStr } from './dates';
+
 /**
  * Centralized transaction taxonomy and helper functions.
  */
@@ -34,21 +36,15 @@ export const isLoanTransaction = (t) => {
  */
 export const getInstallmentPaymentMonth = (txn) => {
     if (!txn) return null;
-    let txMonthStr = null;
-    
-    if (txn.paymentMonth) {
-        return txn.paymentMonth; // Future proofing
-    }
+    if (txn.paymentMonth) return txn.paymentMonth;
+    const keyMonth = txn.installmentPaymentKey?.match(/(\d{4}-\d{2})$/)?.[1];
+    if (keyMonth) return keyMonth;
 
-    const match = txn.description?.match(/\(T(\d{2})\/(\d{4})\)$/);
-    if (match) {
-        txMonthStr = `${match[2]}-${match[1]}`;
-    } else if (txn.description?.match(/\(T(\d{2})\)$/)) {
-        const m = txn.description.match(/\(T(\d{2})\)$/)[1];
-        txMonthStr = txn.date ? `${new Date(txn.date).getFullYear()}-${m}` : null;
-    } else {
-        txMonthStr = txn.date ? `${new Date(txn.date).getFullYear()}-${String(new Date(txn.date).getMonth() + 1).padStart(2, '0')}` : null;
-    }
-    
-    return txMonthStr;
+    const note = txn.description || txn.note || '';
+    const explicitMonth = note.match(/\(T(\d{2})\/(\d{4})\)$/);
+    if (explicitMonth) return explicitMonth[2] + '-' + explicitMonth[1];
+
+    const dateMonth = getLocalDateStr(txn.date).slice(0, 7);
+    const month = note.match(/\(T(\d{2})\)$/)?.[1];
+    return dateMonth && month ? dateMonth.slice(0, 5) + month : dateMonth || null;
 };

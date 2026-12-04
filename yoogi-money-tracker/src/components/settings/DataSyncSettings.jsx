@@ -49,21 +49,23 @@ const DataSyncSettings = ({ user }) => {
         const file = e.target.files[0];
         if (!file || !user) return;
 
-        if (!window.confirm("CẢNH BÁO: Quá trình này sẽ đẩy dữ liệu từ file JSON lên database. Dữ liệu trùng lặp có thể bị ghi đè. Bạn có chắc chắn?")) {
-            e.target.value = ''; // Reset input
-            return;
-        }
-
         try {
             setIsImporting(true);
             setMessage({ type: 'info', text: 'Đang đọc và đồng bộ file JSON lên Cloud...' });
             
             const text = await file.text();
             const data = JSON.parse(text);
-            
+            const notice = data?.version == null
+                ? 'Đây là bản sao định dạng cũ. Không thể xác minh bản sao chứa đủ tất cả giao dịch. '
+                : '';
+            if (!window.confirm(notice + 'Dữ liệu hiện tại sẽ được thay thế bằng dữ liệu trong bản sao lưu. Bạn có muốn tiếp tục?')) {
+                setMessage(null);
+                return;
+            }
+
             await importUserData(user.uid, data);
             
-            setMessage({ type: 'success', text: 'Nhập dữ liệu thành công! Hãy F5 lại trang.' });
+            setMessage({ type: 'success', text: 'Nhập dữ liệu thành công!' });
         } catch (error) {
             console.error('Import error:', error);
             setMessage({ type: 'error', text: 'Lỗi nhập dữ liệu: ' + error.message });

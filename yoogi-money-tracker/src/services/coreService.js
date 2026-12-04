@@ -67,7 +67,7 @@ export const mapToCamelCase = (obj) => {
         }
         // Backward compatibility: old debt transactions saved debt_id in installment_id
         if (newObj.type && ['loan_given', 'loan_repaid', 'debt'].includes(newObj.type)) {
-            if (newObj.installmentId && !newObj.debtId) {
+            if (newObj.installmentId && !newObj.debtId && newObj.type !== 'loan_repaid') {
                 newObj.debtId = newObj.installmentId;
                 delete newObj.installmentId;
             }
@@ -92,38 +92,38 @@ export const mapToSnakeCase = (obj) => {
 // ============================================================
 
 export const createSubscription = (table, userId, callback, orderCol = 'created_at', ascending = true) => {
+    let active = true;
+    let requestId = 0;
     const fetchAll = async () => {
-        const PAGE_SIZE = 1000;
-        let allRows = [];
-        let from = 0;
-
-        while (true) {
-            const { data, error } = await supabase
-                .from(table)
-                .select('*')
-                .eq('user_id', userId)
-                .order(orderCol, { ascending })
-                .range(from, from + PAGE_SIZE - 1);
-
-            if (error) {
-                console.error(`Error fetching ${table}:`, error);
-                // Always call callback to avoid infinite loading states
-                callback([]);
-                return;
-            }
-
-            const batch = data || [];
-            allRows = allRows.concat(batch);
-            if (batch.length < PAGE_SIZE) break;
-            from += PAGE_SIZE;
+        const currentRequest = ++requestId;
+        const isCurrent = () => active && currentRequest === requestId;
+        const pageSize = 1000;
+        const rows = [];
+        let batch;
+        try {
+            do {
+                const query = supabase.from(table).select('*').eq('user_id', userId)
+                    .order(orderCol, { ascending });
+                if (orderCol !== 'id' && table !== 'daily_budget_settings') query.order('id');
+                const { data, error } = await query.range(rows.length, rows.length + pageSize - 1);
+                if (!isCurrent()) return;
+                if (error) throw error;
+                batch = data || [];
+                rows.push(...batch);
+            } while (batch.length === pageSize);
+        } catch (error) {
+            if (isCurrent()) window.dispatchEvent(new CustomEvent('yoogi_data_load_error', {
+                detail: { userId, table, error }
+            }));
+            return;
         }
 
-        callback(mapToCamelCase(allRows));
+        callback(mapToCamelCase(rows));
     };
     fetchAll();
 
     const channel = supabase.channel(`public:${table}:${userId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: table, filter: `user_id=eq.${userId}` }, payload => {
+        .on('postgres_changes', { event: '*', schema: 'public', table: table, filter: `user_id=eq.${userId}` }, () => {
             fetchAll();
         })
         .subscribe();
@@ -147,8 +147,9 @@ export const createSubscription = (table, userId, callback, orderCol = 'created_
         if (document.visibilityState === 'visible') fetchAll();
     }, 30000);
 
-    return () => { 
-        supabase.removeChannel(channel); 
+    return () => {
+        active = false;
+        supabase.removeChannel(channel);
         window.removeEventListener('supabase_mutate', handleLocalChange);
         document.removeEventListener('visibilitychange', handleVisibilityChange);
         clearInterval(pollInterval);
@@ -187,44 +188,21 @@ export const updateAbbreviation = async (userId, id, updates) => {
     window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'abbreviations' }));
 };
 
-const TABLES_DELETE_ORDER = [
-    'transactions', 'recurring_transactions', 'debts', 'installments', 'wallets', 
-    'categories', 'payers', 'debtors', 'lenders', 'ai_memory', 'abbreviations', 'settings'
-];
-
-const TABLES_INSERT_ORDER = [
-    'settings', 'abbreviations', 'ai_memory', 'lenders', 'debtors', 'payers', 
-    'categories', 'wallets', 'installments', 'debts', 'recurring_transactions', 'transactions'
-];
-
 export const exportUserData = async (userId) => {
-    const data = {};
-    for (const table of TABLES_INSERT_ORDER) {
-        const { data: rows, error } = await supabase.from(table).select('*').eq('user_id', userId);
-        if (!error) {
-            data[table] = rows || [];
-        }
-    }
+    const { data, error } = await supabase.rpc('export_user_backup', { p_user_id: userId });
+    if (error) throw error;
     return data;
 };
 
 export const importUserData = async (userId, data) => {
-    const payload = {};
-    for (const key of Object.keys(data)) {
-        payload[key] = data[key].map(row => mapToSnakeCase({ ...row, user_id: userId }));
-    }
-
     const { error } = await supabase.rpc('restore_user_data_atomic', {
         p_user_id: userId,
-        p_payload: payload
+        p_payload: data
     });
-
     if (error) throw error;
-    
-    // Dispatch events to refresh UI
+
     if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'all' }));
-        setTimeout(() => window.location.reload(), 1000);
     }
 };
 
@@ -246,27 +224,20 @@ export const saveVersion = async (userId, name) => {
         p_user_id: userId,
         p_name: name || 'Bản lưu thủ công'
     });
-    if (error) {
-        console.error('RPC create_version_snapshot failed, falling back to client-side export', error);
-        const data = await exportUserData(userId);
-        const { error: insertError } = await supabase
-            .from('version_history')
-            .insert([{ user_id: userId, name: name || 'Bản lưu thủ công', data }]);
-        if (insertError) throw insertError;
-    }
+    if (error) throw error;
 };
 
 export const cleanupOldAutoVersions = async (userId) => {
     const threeDaysAgo = new Date();
     threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
-    
+
     const { error } = await supabase
         .from('version_history')
         .delete()
         .eq('user_id', userId)
-        .eq('name', 'Tự động lưu')
+        .or('name.eq.Tự động lưu,name.like.Tự động lưu:%')
         .lt('created_at', threeDaysAgo.toISOString());
-        
+
     if (error) {
         console.error("Error cleaning up old auto versions:", error);
     }
@@ -280,8 +251,16 @@ export const restoreVersion = async (userId, versionId) => {
         .eq('user_id', userId)
         .single();
     if (error) throw error;
-    
+
     await importUserData(userId, versionData.data);
 };
 
-// --- CATEGORY TEMPLATES (Saved in abbreviations for convenience) ---
+// --- CATEGORY TEMPLATES (Saved in abbreviations for convenience) ---
+
+export const saveDisplayOrder = async (userId, table, orderedIds) => {
+    const { error } = await supabase.rpc('save_display_order', {
+        p_user_id: userId, p_table: table, p_ids: orderedIds
+    });
+    if (error) throw error;
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: table }));
+};

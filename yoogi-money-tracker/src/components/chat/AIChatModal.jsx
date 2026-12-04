@@ -1,10 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Send, Bot, User, Loader2, Pencil, Trash2, CheckCircle2, ChevronRight, ChevronDown, Settings, CalendarClock, ArrowRightLeft } from 'lucide-react';
 import { categorizeTransaction } from '../../utils/aiCategorizer';
-import { addTransaction, incrementMemoryUsage, learnFromCorrection, processCorrections, updateTransaction, deleteTransaction, addDebt, updateDebt, addDebtor, subscribeAIChatHistory, updateAIChatHistory, clearAIChatHistory } from '../../utils/supabaseHelpers';
+import { addTransaction, incrementMemoryUsage, learnFromCorrection, processCorrections, updateTransaction, deleteTransaction, createLoan, recordDebtRepayment, addDebtor, subscribeAIChatHistory, updateAIChatHistory, clearAIChatHistory } from '../../utils/supabaseHelpers';
 import { addAbbreviation, updateAbbreviation } from '../../services/coreService';
 import { formatCurrency } from '../../utils/formatters';
-import { supabase } from '../../config/supabase';
 import TransferFundsModal from '../modals/TransferFundsModal';
 import TransactionModal from '../modals/TransactionModal';
 import ChatMessageItem from './ChatMessageItem';
@@ -143,7 +142,7 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
                 type: 'transfer',
                 amount: transferData.amount,
                 description: transferData.description || 'Chuyển tiền',
-                categoryId: 'transfer',
+                categoryId: categories.find(item => item.type === 'transfer')?.id || '',
                 subcategoryId: '',
                 date: transferData.date,
                 walletId: transferData.walletId,
@@ -162,6 +161,7 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
             };
             isLocalUpdateRef.current = true;
             setMessages(prev => [...prev, aiMsg]);
+            setIsTransferModalOpen(false);
             
         } catch (error) {
             console.error("Error saving transfer:", error);
@@ -205,27 +205,6 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
 
             await updateTransaction(user.uid, editingTransaction.id, updatedData);
             
-            // --- Sync Debt if amount changed ---
-            const diff = (parseFloat(updatedData.amount) || 0) - (parseFloat(editingTransaction.amount) || 0);
-            if (diff !== 0) {
-                if (editingTransaction.type === 'loan_given' && editingTransaction.debtId) {
-                    const debt = debts?.find(d => d.id === editingTransaction.debtId);
-                    if (debt) {
-                        const newTotal = debt.totalAmount + diff;
-                        const newRepaid = debt.repaidAmount || 0;
-                        const newStatus = newRepaid >= newTotal ? 'completed' : 'active';
-                        await updateDebt(user.uid, debt.id, { totalAmount: newTotal, repaidAmount: newRepaid, status: newStatus });
-                    }
-                } else if (editingTransaction.type === 'loan_repaid' && editingTransaction.debtId) {
-                    const debt = debts?.find(d => d.id === editingTransaction.debtId);
-                    if (debt) {
-                        const newRepaid = Math.max(0, (debt.repaidAmount || 0) + diff);
-                        const newStatus = newRepaid >= debt.totalAmount ? 'completed' : 'active';
-                        await updateDebt(user.uid, debt.id, { repaidAmount: newRepaid, status: newStatus });
-                    }
-                }
-            }
-
             isLocalUpdateRef.current = true;
             setMessages(prev => prev.map(msg => {
                 if (msg.transaction && msg.transaction.id === editingTransaction.id) {
@@ -301,6 +280,7 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
                 let docRef;
             let finalWalletId = result.walletId || activeWallet.id;
             let transactionData;
+            let recordedPayments;
 
             const getCurrentTime = () => {
                 const now = new Date();
@@ -323,70 +303,36 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
             };
 
             if (result.type === 'loan_given' || result.type === 'loan_repaid') {
-                const amountNum = parseFloat(result.amount) || 0;
-                let debtId = null;
-                // AI có thể trả về tên với format "Phúc" (đã viết hoa)
-                let personName = result.personName || 'Người vô danh';
-
-                // Tự động tạo người mượn mới nếu chưa có
-                if (personName !== 'Người vô danh' && debtors) {
-                    const existingDebtor = debtors.find(d => d.name.trim().toLowerCase() === personName.trim().toLowerCase());
-                    if (existingDebtor) {
-                        personName = existingDebtor.name; // Đảm bảo dùng đúng tên đã lưu
-                    } else {
-                        // Người này chưa có trong danh sách -> Tạo mới
-                        try {
-                            await addDebtor(user.uid, { name: personName });
-                        } catch (err) {
-                            console.error('Không thể tạo người mượn mới:', err);
-                        }
-                    }
-                }
-
-                if (result.type === 'loan_given') {
-                    const debtData = {
-                        personName: personName,
-                        totalAmount: amountNum,
-                        repaidAmount: 0,
-                        status: 'active',
-                        notes: result.debtNotes || '',
-                        date: new Date().toISOString()
-                    };
-                    const debtRef = await addDebt(user.uid, debtData);
-                    debtId = debtRef.id;
-                } else if (result.type === 'loan_repaid') {
-                    // Cố gắng tìm khoản nợ đang active của người này
-                    const { data } = await supabase.from('debts').select('*').eq('user_id', user.uid).eq('personName', personName).eq('status', 'active').limit(1);
-                    
-                    if (data && data.length > 0) {
-                        const debtData = data[0];
-                        debtId = debtData.id;
-                        
-                        const newRepaidAmount = (debtData.repaidAmount || 0) + amountNum;
-                        const newStatus = newRepaidAmount >= debtData.totalAmount ? 'completed' : 'active';
-                        
-                        await updateDebt(user.uid, debtId, {
-                            repaidAmount: newRepaidAmount,
-                            status: newStatus
-                        });
-                    }
-                }
-
-                transactionData = {
-                    type: result.type,
-                    amount: amountNum,
-                    description: result.type === 'loan_given' 
-                        ? `${personName} mượn${result.debtNotes ? ': ' + result.debtNotes : ''}` 
-                        : `${personName} trả nợ${result.debtNotes ? ': ' + result.debtNotes : ''}`,
-                    categoryId: categories.find(c => c.type === result.type)?.id || '',
-                    subcategoryId: '',
+                const amount = Number(result.amount);
+                if (!Number.isFinite(amount) || amount <= 0) throw new Error('Số tiền phải lớn hơn 0.');
+                const requestedName = result.personName?.trim();
+                const normalizedName = requestedName?.toLowerCase();
+                const person = debtors?.find(item => item.name.trim().toLowerCase() === normalizedName);
+                const personName = person?.name || requestedName || 'Người vô danh';
+                const payment = {
+                    amount,
+                    categoryId: categories.find(item => item.type === result.type)?.id || null,
                     date: combineDateAndTime(result.date, getCurrentTime()),
-                    time: getCurrentTime(),
                     walletId: finalWalletId,
-                    debtId: debtId,
                     aiCategorized: result.aiCategorized
                 };
-                docRef = await addTransaction(user.uid, transactionData);
+                if (result.type === 'loan_given') {
+                    docRef = await createLoan(user.uid, {
+                        ...payment, personName, personId: person?.id, note: result.debtNotes
+                    });
+                    transactionData = docRef;
+                    if (!person && requestedName) {
+                        await addDebtor(user.uid, { name: personName })
+                            .catch(error => console.error('Không thể lưu người mượn:', error));
+                    }
+                } else {
+                    const debtIds = normalizedName ? (debts ?? [])
+                        .filter(debt => debt.personName?.trim().toLowerCase() === normalizedName)
+                        .map(debt => debt.id) : [];
+                    if (!debtIds.length) throw new Error('Không tìm thấy khoản nợ của người trả.');
+                    payment.note = personName + ' trả nợ' + (result.debtNotes ? ': ' + result.debtNotes : '');
+                    recordedPayments = await recordDebtRepayment(user.uid, debtIds, payment);
+                }
 
             } else if (result.type === 'transfer') {
                 transactionData = {
@@ -418,20 +364,21 @@ const AIChatModal = ({ isOpen, onClose, user, categories, aiMemories, abbreviati
             }
 
             if (result.memoryId) {
-                await incrementMemoryUsage(user.uid, result.memoryId);
+                await incrementMemoryUsage(user.uid, result.memoryId)
+                    .catch(error => console.error('Không thể cập nhật bộ nhớ AI:', error));
             }
 
             const botTimestamp = Date.now();
-            const botMsg = {
-                id: botTimestamp.toString() + '-bot-' + i,
+            const postings = recordedPayments ?? [{ ...transactionData, id: docRef.id }];
+            const botMessages = postings.map((transaction, index) => ({
+                id: [botTimestamp, 'bot', i, index].join('-'),
                 type: 'bot',
-                text: 'Tuyệt vời! Đã ghi nhận giao dịch của bạn.',
-                transaction: { ...transactionData, id: docRef.id, originalInput: singleInput },
+                text: 'Đã ghi nhận giao dịch.',
+                transaction: { ...transaction, originalInput: singleInput },
                 timestamp: botTimestamp
-            };
-
+            }));
             isLocalUpdateRef.current = true;
-            setMessages(prev => [...prev, botMsg]);
+            setMessages(prev => [...prev, ...botMessages]);
         } catch (error) {
             const botTimestamp = Date.now();
             const errorMsg = {

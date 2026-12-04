@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Save, AlertCircle, Plus, Trash2, PieChart, Check, ChevronDown } from 'lucide-react';
-import { saveBudgetSettings, saveBudgetPortfolio, deleteBudgetPortfolio } from '../../services/budgetService';
+import { saveBudgetConfiguration, deleteBudgetPortfolio } from '../../services/budgetService';
 
 const BudgetSettings = ({ user, budgetSettings, budgetPortfolios, categories, wallets }) => {
     // State for Budget Settings (Income Sources and Wallets)
@@ -51,7 +51,7 @@ const BudgetSettings = ({ user, budgetSettings, budgetPortfolios, categories, wa
     // Portfolio Handlers
     const addPortfolio = () => {
         const newPortfolio = {
-            id: `temp_${Date.now()}`,
+            id: crypto.randomUUID(),
             name: 'Nhóm mới',
             percentage: 0,
             expenseCategoryIds: [],
@@ -113,7 +113,7 @@ const BudgetSettings = ({ user, budgetSettings, budgetPortfolios, categories, wa
     };
 
     const removePortfolio = async (id) => {
-        if (id.toString().startsWith('temp_')) {
+        if (portfolios.some(p => p.id === id && p.isNew)) {
             setPortfolios(prev => prev.filter(p => p.id !== id));
             return;
         }
@@ -131,27 +131,13 @@ const BudgetSettings = ({ user, budgetSettings, budgetPortfolios, categories, wa
         setIsSaving(true);
         setError(null);
         try {
-            // Save settings
-            await saveBudgetSettings(user.uid, { 
-                incomeCategoryIds: incomeIds,
-                walletIds: walletIds
-            });
-            
-            // Save portfolios
-            for (const p of portfolios) {
-                if (p.percentage > 0) {
-                    await saveBudgetPortfolio(user.uid, {
-                        id: p.isNew ? undefined : p.id,
-                        name: p.name,
-                        percentage: p.percentage,
-                        expenseCategoryIds: p.expenseCategoryIds
-                    });
-                } else if (!p.isNew) {
-                    // If percentage is 0, delete it
-                    await deleteBudgetPortfolio(user.uid, p.id);
-                }
-            }
-            
+            const rows = portfolios.filter(p => Number(p.percentage) > 0 || !p.isNew).map(p => ({
+                id: p.id,
+                name: p.name,
+                percentage: Number(p.percentage),
+                expenseCategoryIds: p.expenseCategoryIds
+            }));
+            await saveBudgetConfiguration(user.uid, { incomeCategoryIds: incomeIds, walletIds }, rows);
             alert("Đã lưu thành công!");
         } catch (err) {
             setError(err.message);

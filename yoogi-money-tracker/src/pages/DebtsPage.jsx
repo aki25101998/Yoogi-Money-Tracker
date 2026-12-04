@@ -4,7 +4,7 @@ import { formatCurrency } from '../utils/formatters';
 import AddDebtModal from '../components/modals/AddDebtModal';
 import RepayDebtModal from '../components/modals/RepayDebtModal';
 import DebtDetailsModal from '../components/modals/DebtDetailsModal';
-import { addDebtor, deleteDebtor, deleteDebt, updateDebt, updateDebtor } from '../utils/supabaseHelpers';
+import { addDebtor, deleteDebtor, deleteDebt, renameDebtorGroup } from '../utils/supabaseHelpers';
 
 const DebtsPage = ({ user, debts, transactions, wallets, categories, payers }) => {
     const [isAddOpen, setIsAddOpen] = useState(false);
@@ -105,12 +105,8 @@ const DebtsPage = ({ user, debts, transactions, wallets, categories, payers }) =
         const newName = window.prompt('Nhập tên người mượn mới:', group.personName);
         if (newName && newName.trim() && newName.trim() !== group.personName) {
             try {
-                await Promise.all(group.debts.map(d => updateDebt(user.uid, d.id, { personName: newName.trim() })));
-                
-                const matchedDebtor = payers.find(p => p.name.trim().toLowerCase() === group.personName.trim().toLowerCase());
-                if (matchedDebtor) {
-                    await updateDebtor(user.uid, matchedDebtor.id, { name: newName.trim() });
-                }
+                const debtor = payers.find(p => p.name.trim().toLowerCase() === group.personName.trim().toLowerCase());
+                await renameDebtorGroup(user.uid, group.personName, newName, debtor?.id);
             } catch (error) {
                 alert('Lỗi khi sửa tên: ' + error.message);
             }
@@ -121,15 +117,7 @@ const DebtsPage = ({ user, debts, transactions, wallets, categories, payers }) =
         const newName = window.prompt('Nhập tên người mượn mới:', payer.name);
         if (newName && newName.trim() && newName.trim() !== payer.name) {
             try {
-                // Update the debtor
-                await updateDebtor(user.uid, payer.id, { name: newName.trim() });
-                
-                // Update all debts that match the old name
-                const oldKey = payer.name.trim().toLowerCase();
-                if (groupedDebtsObj[oldKey]) {
-                    const debtsToUpdate = groupedDebtsObj[oldKey].debts;
-                    await Promise.all(debtsToUpdate.map(d => updateDebt(user.uid, d.id, { personName: newName.trim() })));
-                }
+                await renameDebtorGroup(user.uid, payer.name, newName, payer.id);
             } catch (error) {
                 alert('Lỗi khi sửa tên: ' + error.message);
             }

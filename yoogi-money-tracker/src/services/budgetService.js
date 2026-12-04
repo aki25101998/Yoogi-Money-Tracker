@@ -128,3 +128,13 @@ export const deleteBudgetPortfolio = async (userId, portfolioId) => {
 export const subscribeBudgetPortfolios = (userId, callback) => {
     return createSubscription('budget_portfolios', userId, callback);
 };
+
+export const saveBudgetConfiguration = async (userId, settings, portfolios) => {
+    const { error } = await supabase.rpc('save_budget_configuration', {
+        p_user_id: userId, p_settings: mapToSnakeCase(settings), p_portfolios: mapToSnakeCase(portfolios)
+    });
+    if (error) throw error;
+    for (const table of ['budget_settings', 'budget_portfolios']) {
+        window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: table }));
+    }
+};

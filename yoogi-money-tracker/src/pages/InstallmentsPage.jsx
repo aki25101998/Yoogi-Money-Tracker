@@ -8,11 +8,11 @@ import {
     RotateCcw, ChevronUp, ChevronDown, Check, ChevronRight, Clock, Pencil
 } from 'lucide-react';
 
-import { addPayer, deletePayer, addLender, deleteLender, updateLender, deleteTransaction, addInstallment, updateInstallment, deleteInstallment, addTransaction, paymentDebugLog } from '../utils/supabaseHelpers';
+import { addPayer, deletePayer, addLender, deleteLender, updateLender, deleteTransaction, addInstallment, updateInstallment, deleteInstallment, addTransaction, paymentDebugLog, undoInstallmentMonth } from '../utils/supabaseHelpers';
 import { processBulkInstallmentPayment } from '../services/installmentPaymentService';
 import { supabase } from '../config/supabase';
 import { formatCurrency } from '../utils/formatters';
-import { calculateLoan, calculateItemStats, getYearMonth, getLenderDueInfo, getItemDueDay } from '../utils/calculations';
+import { calculateLoan, calculateItemStats, getYearMonth, getLenderDueInfo, getItemDueDay, getPartialPaymentForMonth } from '../utils/calculations';
 
 import Card from '../components/ui/Card';
 import InstallmentItem from '../components/InstallmentItem';
@@ -258,42 +258,21 @@ const InstallmentsPage = ({ user, items, payers, lenders, isLoading, wallets, tr
     };
 
     const togglePaidForMonth = async (item, monthStr) => {
-        if (!user) return;
-        const currentPaidMonths = item.paidMonths || [];
-        const isPaid = currentPaidMonths.includes(monthStr);
-        let newPaidMonths;
-        if (isPaid) {
-            newPaidMonths = currentPaidMonths.filter(m => m !== monthStr);
-            // Undo payment: delete related transactions
-            const relatedTxns = transactions?.filter(t => {
-                if (t.installmentId !== item.id || (t.type !== 'installment_repaid' && t.type !== 'loan_repaid')) return false;
-
-                let txMonthStr = null;
-                const match = t.description?.match(/\(T(\d{2})\/(\d{4})\)$/);
-                if (match) {
-                    txMonthStr = `${match[2]}-${match[1]}`;
-                } else if (t.description?.match(/\(T(\d{2})\)$/)) {
-                    const m = t.description.match(/\(T(\d{2})\)$/)[1];
-                    txMonthStr = t.date ? `${new Date(t.date).getFullYear()}-${m}` : null;
-                } else {
-                    txMonthStr = t.date ? `${new Date(t.date).getFullYear()}-${String(new Date(t.date).getMonth() + 1).padStart(2, '0')}` : null;
-                }
-
-                return txMonthStr === monthStr;
-            }) || [];
-
-            for (const t of relatedTxns) {
-                try {
-                    await deleteTransaction(user.uid, t.id, t);
-                } catch (e) { console.error("Error deleting related txn", e); }
-            }
-        } else {
-            newPaidMonths = [...currentPaidMonths, monthStr].sort();
+        if (!user || !monthStr) return;
+        if (!(item.paidMonths || []).includes(monthStr)) {
+            const paid = getPartialPaymentForMonth(item, monthStr, transactions);
+            const monthlyRemaining = Math.max(0, Number(item.monthlyPayment) - Number(paid));
+            if (monthlyRemaining <= 0) return;
+            setSelectedItemsForPayment([{ item, monthStr, monthlyRemaining }]);
+            setIsPayInstallmentOpen(true);
+            return;
         }
+
+        if (!window.confirm('Hoàn tác tất cả các khoản thanh toán của kỳ này?')) return;
         try {
-            await updateInstallment(user.uid, item.id, { paidMonths: newPaidMonths });
-        } catch (err) {
-            alert("Lỗi cập nhật trạng thái: " + err.message);
+            await undoInstallmentMonth(user.uid, item.id, monthStr);
+        } catch (error) {
+            alert('Lỗi hoàn tác thanh toán: ' + error.message);
         }
     };
 

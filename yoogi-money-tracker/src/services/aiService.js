@@ -21,15 +21,19 @@ export const deleteAIMemory = async (userId, id) => {
     if (error) throw error;
     window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'ai_memory' }));
 };
-export const incrementMemoryUsage = async (userId, id) => {};
+export const incrementMemoryUsage = async (userId, id) => {
+    const { error } = await supabase.rpc('increment_ai_memory_usage', { p_user_id: userId, p_id: id });
+    if (error) throw error;
+    window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: 'ai_memory' }));
+};
 export const learnFromCorrection = async (userId, keyword, categoryId, subcategoryId) => {
     if (!keyword || !categoryId) return;
-    
+
     const normalizedKeyword = keyword.trim().toLowerCase();
-    
+
     // Check if memory already exists
     const { data: existing } = await supabase.from('ai_memory').select('id').eq('user_id', userId).eq('context', normalizedKeyword).maybeSingle();
-    
+
     if (existing) {
         await updateAIMemory(userId, existing.id, {
             categoryId,
@@ -45,7 +49,7 @@ export const learnFromCorrection = async (userId, keyword, categoryId, subcatego
     }
 };
 
-export const subscribeAIChatHistory = (userId, walletId, callback) => { 
+export const subscribeAIChatHistory = (userId, walletId, callback) => {
     const fetchHistory = async () => {
         const { data, error } = await supabase.from('ai_chat_history').select('history').eq('user_id', userId).eq('wallet_id', walletId).maybeSingle();
         if (data && data.history && data.history.length > 0) {
@@ -71,4 +75,4 @@ export const updateAIChatHistory = async (userId, walletId, history) => {
 export const clearAIChatHistory = async (userId, walletId) => {
     await supabase.from('ai_chat_history').update({ history: [] }).eq('user_id', userId).eq('wallet_id', walletId);
 };
-
+

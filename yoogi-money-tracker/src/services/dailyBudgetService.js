@@ -20,7 +20,7 @@ const sanitizeSettings = (data) => {
     };
 };
 
-export const fetchDailyBudgetSettings = async (userId, client = supabase) => {
+export const fetchDailyBudgetSettings = async (userId, client = supabase, { ignoreCache = false, isCurrent = () => true } = {}) => {
     if (!userId) return getDefaultDailyBudgetSettings();
 
     // Check localStorage cache first
@@ -49,11 +49,15 @@ export const fetchDailyBudgetSettings = async (userId, client = supabase) => {
         }
 
         if (!data) {
+            if (ignoreCache && isCurrent() && typeof window !== 'undefined') {
+                window.localStorage?.removeItem(getStorageKey(userId));
+            }
+            if (ignoreCache) return getDefaultDailyBudgetSettings();
             return localCache || getDefaultDailyBudgetSettings();
         }
 
         const parsed = sanitizeSettings(data);
-        if (typeof window !== 'undefined' && window.localStorage) {
+        if (isCurrent() && typeof window !== 'undefined' && window.localStorage) {
             try {
                 window.localStorage.setItem(getStorageKey(userId), JSON.stringify(parsed));
             } catch (e) {
@@ -116,7 +120,10 @@ export const subscribeDailyBudgetSettings = (userId, onUpdate, client = supabase
                 filter: `user_id=eq.${userId}`
             },
             (payload) => {
-                if (payload.new) {
+                if (payload.eventType === 'DELETE') {
+                    if (typeof window !== 'undefined') window.localStorage?.removeItem(getStorageKey(userId));
+                    onUpdate(getDefaultDailyBudgetSettings());
+                } else if (payload.new) {
                     const parsedLimit = Number(payload.new.daily_limit);
                     onUpdate({
                         enabled: payload.new.enabled ?? true,

@@ -18,7 +18,7 @@ const AINotesPage = ({ user, aiMemories, abbreviations = [], categories, hideHea
     const {
         editModal, formKeyword, setFormKeyword, formCategoryId, setFormCategoryId, formSubcategoryId, setFormSubcategoryId,
         abbrModal, formShortForm, setFormShortForm, formLongForm, setFormLongForm,
-        confirmState, isDeleting,
+        confirmState, setConfirmState, isDeleting,
         openAdd, openEdit, closeModal,
         openAddAbbr, openEditAbbr, closeAbbrModal,
         openConfirmDelete, closeConfirmDelete,
@@ -197,7 +197,7 @@ const AINotesPage = ({ user, aiMemories, abbreviations = [], categories, hideHea
                                         <button onClick={() => openEdit(mem)} className="p-1.5 text-slate-400 hover:text-purple-600 dark:hover:text-purple-400 rounded-lg transition-colors">
                                             <Pencil className="w-3.5 h-3.5" />
                                         </button>
-                                        <button onClick={() => setConfirmState({ isOpen: true, type: 'memory', data: mem.id })} className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 rounded-lg transition-colors">
+                                        <button onClick={() => setConfirmState({ isOpen: true, type: 'memory', data: mem })} className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 rounded-lg transition-colors">
                                             <Trash2 className="w-3.5 h-3.5" />
                                         </button>
                                     </div>
@@ -247,7 +247,7 @@ const AINotesPage = ({ user, aiMemories, abbreviations = [], categories, hideHea
                                         <button onClick={() => openEditAbbr(abbr)} className="p-1.5 text-slate-400 hover:text-teal-600 dark:hover:text-teal-400 rounded-lg transition-colors">
                                             <Pencil className="w-3.5 h-3.5" />
                                         </button>
-                                        <button onClick={() => setConfirmState({ isOpen: true, type: 'abbreviation', data: abbr.id })} className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 rounded-lg transition-colors">
+                                        <button onClick={() => setConfirmState({ isOpen: true, type: 'abbreviation', data: abbr })} className="p-1.5 text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 rounded-lg transition-colors">
                                             <Trash2 className="w-3.5 h-3.5" />
                                         </button>
                                     </div>

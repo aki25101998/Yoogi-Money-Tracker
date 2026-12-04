@@ -13,7 +13,7 @@ const [form, setForm] = useState({
         subcategoryId: '',
         nextDate: new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0],
         intervalValue: '1',
-        intervalUnit: 'Phút', // Set default to minute for testing as user requested
+        intervalUnit: 'Ngày',
         notes: '',
         walletId: ''
     });
@@ -46,21 +46,24 @@ const [form, setForm] = useState({
             return;
         }
         try {
-            // Check if date is time-inclusive or just date. The input type="date" returns YYYY-MM-DD.
-            // For minute intervals to work immediately, we should probably append the current time if the date is today.
-            const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split('T')[0];
-            let nextDateObj = new Date(form.nextDate);
-            if (form.nextDate === today) {
-                // If it's today, set the time to now + interval
-                const now = new Date();
-                nextDateObj = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes());
-                // For immediate execution or next minute
+            const [year, month, day] = form.nextDate.split('-').map(Number);
+            const now = new Date();
+            const nextDate = new Date(year, month - 1, day);
+            if (nextDate.toDateString() === now.toDateString()) {
+                nextDate.setHours(now.getHours(), now.getMinutes());
             }
-
+            const intervalValue = Number(form.intervalValue);
+            const amount = Number(form.amount);
+            if (!Number.isInteger(intervalValue) || intervalValue <= 0 || !Number.isFinite(amount) || amount <= 0) {
+                throw new Error('Số tiền và chu kỳ phải lớn hơn 0.');
+            }
             await addRecurringTransaction(user.uid, {
                 ...form,
-                amount: parseFloat(form.amount) || 0,
-                nextDate: nextDateObj.toISOString(),
+                walletId: form.walletId || null,
+                amount,
+                intervalValue,
+                nextDate: nextDate.toISOString(),
+                anchorDay: day
             });
             onClose();
         } catch (error) {
@@ -246,9 +249,10 @@ const [form, setForm] = useState({
                             Hủy bỏ
                         </button>
                         <button
-                            type="submit"
+                            type="submit" disabled={isSubmitting} aria-busy={isSubmitting}
                             className="flex-1 py-3.5 bg-teal-500 hover:bg-teal-600 text-white rounded-xl font-bold shadow-lg shadow-teal-500/30 transition-colors"
                         >
+                            {isSubmitting && <span aria-hidden="true" className="pointer-events-none mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent align-middle" />}
                             Xác nhận
                         </button>
                     </div>
