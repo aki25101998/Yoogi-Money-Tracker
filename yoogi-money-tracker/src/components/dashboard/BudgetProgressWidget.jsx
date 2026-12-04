@@ -143,10 +143,11 @@ const BudgetProgressWidget = ({ transactions, categories, wallets, budgetSetting
 
             <div className="space-y-5">
                 {portfolioStats.map(stat => {
-                    const { originalBudget, currentBudget, spentAmount, borrowedAmount, lentAmount } = stat;
-                    
+                    const { currentBudget, spentAmount, borrowedAmount, lentAmount } = stat;
+                    const remainingAmount = currentBudget - spentAmount;
+
                     const percentSpent = currentBudget > 0 ? Math.min((spentAmount / currentBudget) * 100, 100) : (spentAmount > 0 ? 100 : 0);
-                    const isExceeded = spentAmount > currentBudget && currentBudget > 0;
+                    const isExceeded = remainingAmount < 0 && currentBudget > 0;
                     const isNearLimit = percentSpent >= 80 && !isExceeded;
 
                     let barColor = 'bg-emerald-500';
@@ -216,11 +217,11 @@ const BudgetProgressWidget = ({ transactions, categories, wallets, budgetSetting
                                 ></div>
                             </div>
                             
-                            {isExceeded && (
-                                <p className="text-xs text-rose-500 font-medium text-right">
-                                    Đã vượt {formatCurrency(spentAmount - currentBudget)}!
-                                </p>
-                            )}
+                            <p className={`text-xs font-medium text-right ${isExceeded ? 'text-rose-500' : 'text-slate-500 dark:text-slate-400'}`}>
+                                {isExceeded
+                                    ? `Đã vượt ${formatCurrency(-remainingAmount)}!`
+                                    : `Còn lại ${formatCurrency(Math.max(0, remainingAmount))}`}
+                            </p>
                         </div>
                     );
                 })}
