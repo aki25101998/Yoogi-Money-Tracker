@@ -1,7 +1,7 @@
 import { BookOpen, CalendarDays, LineChart as TrendIcon } from 'lucide-react';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatCurrency } from '../../utils/formatters';
-import { formatDateKey, formatMonth, shiftMonth } from '../../utils/dates';
+import { formatMonth, shiftMonth } from '../../utils/dates';
 import { panelClass } from './netWorthStyles';
 
 const compactCurrency = new Intl.NumberFormat('vi-VN', { notation: 'compact', maximumFractionDigits: 1 });
@@ -63,7 +63,7 @@ const NetWorthHistory = ({ snapshots, chartEndMonth, chartLabel, mode, selectedM
             ) : (
                 <table className="w-full table-fixed text-left text-sm text-slate-700 dark:text-slate-200">
                     <thead className="text-xs text-slate-500 dark:text-slate-400">
-                        <tr><th scope="col" className="w-[46%] py-2 pl-2">Tháng / Ngày ghi nhận</th><th scope="col" className="py-2 pr-2 text-right">Tài sản ròng</th></tr>
+                        <tr><th scope="col" className="w-24 py-2 pl-2">Tháng</th><th scope="col" className="py-2 pr-2 text-right">Tài sản ròng</th></tr>
                     </thead>
                     <tbody>
                         {snapshots.map((item) => {
@@ -75,11 +75,6 @@ const NetWorthHistory = ({ snapshots, chartEndMonth, chartLabel, mode, selectedM
                                             className="rounded-xl px-2 py-2 text-sky-900 underline-offset-2 transition hover:bg-sky-100 hover:underline active:scale-95 dark:text-sky-200 dark:hover:bg-sky-400/15">
                                             {formatMonth(month)}
                                         </button>
-                                        {item.recordedOn && (
-                                            <time dateTime={item.recordedOn} className="block px-2 pb-1 text-xs font-normal text-slate-600 dark:text-slate-300">
-                                                {formatDateKey(item.recordedOn)}
-                                            </time>
-                                        )}
                                     </th>
                                     <td className="rounded-r-xl py-2 pr-2 text-right">
                                         <div className="flex items-center justify-end gap-1.5">

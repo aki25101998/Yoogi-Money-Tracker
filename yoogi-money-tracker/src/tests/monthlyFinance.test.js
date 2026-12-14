@@ -102,7 +102,8 @@ describe('monthly finances', () => {
                 ]
             }));
             expect(html.replaceAll('<!-- -->', '')).toContain('so với tháng 09/2026');
-            expect(html).toContain('31/08/2026');
+            expect(html).toContain('>08/2026</button>');
+            expect(html).not.toContain('31/08/2026');
             expect(html).not.toContain('10/2026');
             expect(html).not.toContain('11/2026');
         } finally {
