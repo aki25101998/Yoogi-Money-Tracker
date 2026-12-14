@@ -1,7 +1,7 @@
 import { supabase } from '../config/supabase';
 import { createSubscription, mapToCamelCase, mapToSnakeCase } from './coreService';
 import { isMonthKey } from '../utils/dates';
-import { validateNetWorth } from '../utils/netWorth';
+import { isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, validateNetWorth } from '../utils/netWorth';
 
 const budgetTable = 'monthly_daily_budget_settings';
 const netWorthTable = 'net_worth_snapshots';
@@ -38,8 +38,34 @@ export const saveMonthlyDailyBudget = (userId, month, config, client = supabase)
     }, client);
 };
 
-export const saveNetWorthSnapshot = (userId, month, values, client = supabase) =>
-    saveMonth(netWorthTable, userId, month, validateNetWorth(values), client);
+export const saveNetWorthSnapshot = async (userId, month, values, client = supabase) => {
+    if (!userId || !isMonthKey(month)) throw new Error('Tháng ghi nhận không hợp lệ.');
+    const parsed = validateNetWorth(values);
+    const hasAmount = NET_WORTH_FIELDS.some(({ key }) => String(values[key] ?? '').trim() !== '');
+    if (isEmptyNetWorthSnapshot(parsed) || (!hasAmount && !parsed.note)) {
+        throw new Error('Hãy nhập số dư hoặc ghi chú cho tháng này. Để ghi nhận số dư 0 ₫, hãy nhập 0 và chọn ngày ghi nhận.');
+    }
+    return saveMonth(netWorthTable, userId, month, parsed, client);
+};
+
+export const deleteNetWorthSnapshot = async (userId, month, updatedAt, client = supabase) => {
+    if (!userId || !isMonthKey(month) || !updatedAt) throw new Error('Hãy mở lại bản ghi tháng trước khi xóa.');
+    const monthDate = `${month}-01`;
+    const { data, error } = await client.from(netWorthTable).delete()
+        .eq('user_id', userId).eq('month', monthDate).eq('updated_at', updatedAt)
+        .select('month').maybeSingle();
+    if (error) throw error;
+    if (!data) {
+        const { data: current, error: readError } = await client.from(netWorthTable).select('month')
+            .eq('user_id', userId).eq('month', monthDate).maybeSingle();
+        if (readError) throw readError;
+        if (current) throw new Error('Bản ghi đã được cập nhật. Hãy mở lại tháng này để xem dữ liệu mới trước khi xóa.');
+        return;
+    }
+    if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('supabase_mutate', { detail: netWorthTable }));
+    }
+};
 
 const getDraftKey = (userId) => `yoogi_monthly_budget_drafts_${userId}`;
 

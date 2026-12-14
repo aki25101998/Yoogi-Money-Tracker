@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { calculateDailyDiscipline } from '../hooks/useDailyDiscipline';
-import { getMonthlyBudgetConfig, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
-import { filterNetWorthSnapshots, getNetWorthTotals, validateNetWorth } from '../utils/netWorth';
+import NetWorthPage from '../pages/NetWorthPage';
+import { deleteNetWorthSnapshot, getMonthlyBudgetConfig, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
+import { filterNetWorthSnapshots, getNetWorthTotals, isEmptyNetWorthSnapshot, validateNetWorth } from '../utils/netWorth';
 import { getPageFromLocation, getPageTitle } from '../utils/routes';
 
 vi.mock('../config/supabase', () => ({ supabase: {} }));
@@ -66,9 +69,9 @@ describe('monthly finances', () => {
 
     it('stores the recording date independently of the snapshot month', async () => {
         const { client, rows } = monthlyClient('net_worth_snapshots');
-        const november = await saveNetWorthSnapshot('user-1', '2025-11', { recordedOn: '2026-01-07' }, client);
-        const december = await saveNetWorthSnapshot('user-1', '2025-12', { recordedOn: '2026-01-07' }, client);
-        const legacy = await saveNetWorthSnapshot('user-1', '2026-01', {}, client);
+        const november = await saveNetWorthSnapshot('user-1', '2025-11', { cash: 0, recordedOn: '2026-01-07' }, client);
+        const december = await saveNetWorthSnapshot('user-1', '2025-12', { note: 'Chốt muộn', recordedOn: '2026-01-07' }, client);
+        const legacy = await saveNetWorthSnapshot('user-1', '2026-01', { cash: 100 }, client);
 
         expect(rows.get('user-1/2025-11-01').recorded_on).toBe('2026-01-07');
         expect(november.recordedOn).toBe('2026-01-07');
@@ -79,5 +82,56 @@ describe('monthly finances', () => {
         expect(validateNetWorth({ recordedOn: '2024-02-29' }).recordedOn).toBe('2024-02-29');
         expect(() => validateNetWorth({ recordedOn: '2025-02-29' })).toThrow('Ngày ghi nhận');
         expect(() => validateNetWorth({ recordedOn: '9999-01-01' })).toThrow('Ngày ghi nhận');
+    });
+
+    it('skips cleared months in the history and comparison, while keeping real zero totals', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date(2026, 11, 14, 12));
+        try {
+            const zeroWithBalances = { month: '2026-09-01', cash: 500_000, otherDebt: 500_000 };
+            const zeroWithDate = { month: '2026-08-01', cash: 0, recordedOn: '2026-08-31' };
+            const cleared = { cash: 0, crypto: '0', installmentDebt: 0, note: '  ', recordedOn: null };
+            expect(isEmptyNetWorthSnapshot(cleared)).toBe(true);
+            expect(isEmptyNetWorthSnapshot({ ...cleared, note: 'Đã tất toán' })).toBe(false);
+            const html = renderToString(createElement(NetWorthPage, {
+                isReady: true,
+                snapshots: [
+                    zeroWithBalances, zeroWithDate,
+                    { ...cleared, month: '2026-10-01' }, { ...cleared, month: '2026-11-01' },
+                    { month: '2026-12-01', installmentDebt: 12_618_999 }
+                ]
+            }));
+            expect(html.replaceAll('<!-- -->', '')).toContain('so với tháng 09/2026');
+            expect(html).toContain('31/08/2026');
+            expect(html).not.toContain('10/2026');
+            expect(html).not.toContain('11/2026');
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it('rejects saving a blank form while allowing a dated zero balance', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        await expect(saveNetWorthSnapshot('user-1', '2026-11', { cash: '', recordedOn: '2025-11-15' }, client)).rejects.toThrow('Hãy nhập số dư');
+        await expect(saveNetWorthSnapshot('user-1', '2026-11', { cash: 0 }, client)).rejects.toThrow('Hãy nhập số dư');
+        expect(rows.size).toBe(0);
+        await saveNetWorthSnapshot('user-1', '2026-11', { cash: '0', recordedOn: '2025-11-15' }, client);
+        expect(rows.size).toBe(1);
+    });
+
+    it('deletes only the account, month and revision selected by the user', async () => {
+        const timestamp = '2026-12-14T09:00:00Z';
+        const query = {
+            eq: vi.fn().mockReturnThis(),
+            select: vi.fn().mockReturnThis(),
+            maybeSingle: vi.fn().mockResolvedValueOnce({ data: { month: '2026-11-01' } })
+                .mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: { month: '2026-11-01' } })
+        };
+        const table = { delete: vi.fn(() => query), select: vi.fn(() => query) };
+        const client = { from: vi.fn(() => table) };
+        await deleteNetWorthSnapshot('user-1', '2026-11', timestamp, client);
+        expect(client.from).toHaveBeenCalledWith('net_worth_snapshots');
+        expect(query.eq.mock.calls).toEqual([['user_id', 'user-1'], ['month', '2026-11-01'], ['updated_at', timestamp]]);
+        await expect(deleteNetWorthSnapshot('user-1', '2026-11', timestamp, client)).rejects.toThrow('Bản ghi đã được cập nhật');
     });
 });

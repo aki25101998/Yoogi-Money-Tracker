@@ -50,11 +50,11 @@ export const useAppData = (user) => {
         && !initialTables.every(key => current?.loaded[key]));
     const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
-    const updateMonth = (key, row) => {
+    const updateMonth = (key, month, row) => {
         setSession(prev => {
             if (prev?.userId !== userId) return prev;
-            const rows = prev.data[key].filter(item => item.month !== row.month);
-            return { ...prev, data: { ...prev.data, [key]: [...rows, row] } };
+            const rows = prev.data[key].filter(item => item.month !== month);
+            return { ...prev, data: { ...prev.data, [key]: row ? [...rows, row] : rows } };
         });
     };
 

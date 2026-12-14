@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Calendar, ClipboardCopy, Loader2, Save } from 'lucide-react';
+import { BookOpen, Calendar, ClipboardCopy, Loader2, Save, Trash2 } from 'lucide-react';
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
 import { formatMonth } from '../../utils/dates';
-import { getNetWorthTotals, NET_WORTH_FIELDS } from '../../utils/netWorth';
+import { getNetWorthTotals, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS } from '../../utils/netWorth';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
 
-const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallmentDebt, focusNote, onSave, onCancel }) => {
+const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallmentDebt, focusNote, onSave, onCancel, onDelete }) => {
     const [values, setValues] = useState(() => ({ ...snapshot, recordedOn: snapshot ? snapshot.recordedOn ?? '' : today }));
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
@@ -21,6 +21,10 @@ const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallment
         event.preventDefault();
         if (isSaving) return;
         setError('');
+        if (onDelete && isEmptyNetWorthSnapshot(values)) {
+            onDelete();
+            return;
+        }
         setIsSaving(true);
         try {
             await onSave(values);
@@ -114,6 +118,14 @@ const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallment
                     </button>
                 </div>
             </div>
+            {onDelete && (
+                <div className="flex justify-end">
+                    <button type="button" disabled={isSaving} onClick={onDelete}
+                        className="inline-flex min-h-10 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 active:scale-95 disabled:opacity-50 dark:text-rose-300 dark:hover:bg-rose-400/10">
+                        <Trash2 className="pointer-events-none h-4 w-4" aria-hidden="true" /> Xóa bản ghi
+                    </button>
+                </div>
+            )}
         </form>
     );
 };

@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Calendar, LineChart, Minus, Pencil, Plus, Wallet, CreditCard } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Calendar, LineChart, Minus, Pencil, Plus, Trash2, Wallet, CreditCard } from 'lucide-react';
 import { formatDateKey, formatMonth } from '../../utils/dates';
 import { formatCurrency } from '../../utils/formatters';
 
@@ -26,7 +26,7 @@ const totals = [
     { key: 'debt', label: 'Tổng nợ', icon: CreditCard, style: 'text-amber-200 bg-amber-300/[0.08] ring-amber-200/20' }
 ];
 
-export default function NetWorthOverview({ month, currentMonth, snapshot, previous, showMonth, isOffline, onEdit }) {
+export default function NetWorthOverview({ month, currentMonth, snapshot, previous, showMonth, isOffline, onEdit, onDeleteEmpty }) {
     const change = snapshot && previous ? snapshot.netWorth - previous.netWorth : null;
 
     return (
@@ -73,11 +73,19 @@ export default function NetWorthOverview({ month, currentMonth, snapshot, previo
                                 </>
                             )}
                         </div>
-                        <button type="button" disabled={isOffline} onClick={onEdit}
-                            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-teal-300 px-4 py-2.5 text-sm font-bold text-teal-950 shadow-lg shadow-teal-950/30 transition hover:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-200 active:scale-95 disabled:opacity-60">
-                            {snapshot ? <Pencil className="pointer-events-none h-4 w-4" aria-hidden="true" /> : <Plus className="pointer-events-none h-5 w-5" aria-hidden="true" />}
-                            {snapshot ? 'Chỉnh sửa' : 'Ghi nhận tháng'}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {onDeleteEmpty && (
+                                <button type="button" disabled={isOffline} onClick={onDeleteEmpty}
+                                    className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-semibold text-rose-200 transition hover:bg-rose-400/15 active:scale-95 disabled:opacity-60">
+                                    <Trash2 className="pointer-events-none h-4 w-4" aria-hidden="true" /> Xóa bản ghi trống
+                                </button>
+                            )}
+                            <button type="button" disabled={isOffline} onClick={onEdit}
+                                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-teal-300 px-4 py-2.5 text-sm font-bold text-teal-950 shadow-lg shadow-teal-950/30 transition hover:bg-teal-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-200 active:scale-95 disabled:opacity-60">
+                                {snapshot ? <Pencil className="pointer-events-none h-4 w-4" aria-hidden="true" /> : <Plus className="pointer-events-none h-5 w-5" aria-hidden="true" />}
+                                {snapshot ? 'Chỉnh sửa' : 'Ghi nhận tháng'}
+                            </button>
+                        </div>
                     </div>
                     {isOffline && <p className="mt-3 text-xs text-amber-200">Kết nối mạng để lưu số liệu tài sản ròng.</p>}
                     {snapshot && (

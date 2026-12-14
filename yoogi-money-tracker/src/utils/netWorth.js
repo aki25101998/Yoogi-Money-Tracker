@@ -11,6 +11,10 @@ export const NET_WORTH_FIELDS = [
 
 const MAX_AMOUNT = 999_999_999_999_999;
 
+export const isEmptyNetWorthSnapshot = (values) =>
+    !values.recordedOn && !values.note?.trim()
+    && NET_WORTH_FIELDS.every(({ key }) => Number(values[key] ?? 0) === 0);
+
 export const filterNetWorthSnapshots = (snapshots, mode, value) => {
     if (mode === 'day') return snapshots.filter(({ recordedOn }) => recordedOn === value);
     if (mode === 'year') return snapshots.filter(({ month }) => month.slice(0, 4) === value);

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Trash2 } from 'lucide-react';
+import ConfirmModal from '../components/modals/ConfirmModal';
 import NetWorthEditor from '../components/net-worth/NetWorthEditor';
 import NetWorthHistory from '../components/net-worth/NetWorthHistory';
 import NetWorthOverview from '../components/net-worth/NetWorthOverview';
@@ -7,21 +8,26 @@ import NetWorthPeriodFilter from '../components/net-worth/NetWorthPeriodFilter';
 import { NetWorthBreakdown, NetWorthNote } from '../components/net-worth/NetWorthDetails';
 import { panelClass } from '../components/net-worth/netWorthStyles';
 import { formatMonth, getLocalDateStr, isMonthKey } from '../utils/dates';
-import { filterNetWorthSnapshots, getNetWorthTotals } from '../utils/netWorth';
+import { filterNetWorthSnapshots, getNetWorthTotals, isEmptyNetWorthSnapshot } from '../utils/netWorth';
 import { calculateItemStats } from '../utils/calculations';
 
-export default function NetWorthPage({ snapshots, isReady, isOffline, installments, transactions, hasInstallmentTotals, onSave }) {
+export default function NetWorthPage({ snapshots, isReady, isOffline, installments, transactions, hasInstallmentTotals, onSave, onDelete }) {
     const today = getLocalDateStr(new Date());
     const currentMonth = today.slice(0, 7);
     const [filter, setFilter] = useState({ mode: 'month', month: currentMonth, year: today.slice(0, 4), day: today });
     const { mode, month, year } = filter;
     const monthView = mode === 'month';
     const [editing, setEditing] = useState(null);
-    const [savedMonth, setSavedMonth] = useState(null);
-    const history = useMemo(() => snapshots.map(item => ({ ...item, ...getNetWorthTotals(item) }))
+    const [notice, setNotice] = useState('');
+    const [pendingDelete, setPendingDelete] = useState(null);
+    const [isDeleting, setIsDeleting] = useState(false);
+    const [deleteError, setDeleteError] = useState('');
+    const history = useMemo(() => snapshots.filter(item => !isEmptyNetWorthSnapshot(item))
+        .map(item => ({ ...item, ...getNetWorthTotals(item) }))
         .sort((left, right) => right.month.localeCompare(left.month)), [snapshots]);
     const monthDate = `${month}-01`;
     const snapshot = monthView ? history.find(item => item.month === monthDate) : null;
+    const emptyRecord = monthView && !snapshot ? snapshots.find(item => item.month === monthDate) : null;
     const previous = monthView ? history.find(item => item.month < monthDate) : null;
     const visibleHistory = filterNetWorthSnapshots(history, mode, filter[mode]);
     const canEstimateDebt = Boolean(editing) && month === currentMonth && hasInstallmentTotals;
@@ -36,7 +42,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
     const selectMonth = (value) => {
         if (isMonthKey(value) && value <= currentMonth) {
             setFilter(current => ({ ...current, mode: 'month', month: value, year: value.slice(0, 4) }));
-            setSavedMonth(null);
+            setNotice('');
         }
     };
 
@@ -47,26 +53,48 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
 
     const save = async (values) => {
         await onSave(month, values);
-        setSavedMonth(month);
+        setNotice(`Đã lưu tài sản ròng tháng ${formatMonth(month)}.`);
         setEditing(null);
     };
 
     const openEditor = (focusNote = false) => {
         setEditing({ snapshot, previous, focusNote });
-        setSavedMonth(null);
+        setNotice('');
+    };
+
+    const openDelete = (target) => {
+        setDeleteError('');
+        setPendingDelete(target);
+    };
+
+    const confirmDelete = async () => {
+        if (!pendingDelete || isDeleting) return;
+        setIsDeleting(true);
+        setDeleteError('');
+        try {
+            await onDelete(pendingDelete);
+            setNotice(`Đã xóa bản ghi tháng ${formatMonth(pendingDelete.month)}.`);
+            setPendingDelete(null);
+            setEditing(null);
+        } catch (error) {
+            setDeleteError(error instanceof Error ? error.message : 'Chưa xóa được bản ghi. Vui lòng thử lại.');
+        } finally {
+            setIsDeleting(false);
+        }
     };
 
     return (
         <div className="space-y-5 pb-12">
             <NetWorthPeriodFilter mode={mode} value={filter[mode]} today={today} disabled={Boolean(editing)}
-                onModeChange={(nextMode) => { setFilter(current => ({ ...current, mode: nextMode })); setSavedMonth(null); }}
+                onModeChange={(nextMode) => { setFilter(current => ({ ...current, mode: nextMode })); setNotice(''); }}
                 onChange={changePeriod} />
             <NetWorthOverview month={month} currentMonth={currentMonth} snapshot={snapshot} previous={previous}
-                showMonth={monthView && isReady && !editing} isOffline={isOffline} onEdit={() => openEditor()} />
+                showMonth={monthView && isReady && !editing} isOffline={isOffline} onEdit={() => openEditor()}
+                onDeleteEmpty={emptyRecord ? () => openDelete(emptyRecord) : undefined} />
 
-            {savedMonth === month && (
+            {notice && (
                 <p role="status" className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-200">
-                    <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" /> Đã lưu tài sản ròng tháng {formatMonth(month)}.
+                    <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" /> {notice}
                 </p>
             )}
             {!isReady ? (
@@ -76,7 +104,8 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
             ) : editing ? (
                 <NetWorthEditor month={month} today={today} snapshot={editing.snapshot} previous={editing.previous}
                     estimatedInstallmentDebt={estimatedInstallmentDebt} focusNote={editing.focusNote}
-                    onSave={save} onCancel={() => setEditing(null)} />
+                    onSave={save} onCancel={() => setEditing(null)}
+                    onDelete={editing.snapshot ? () => openDelete(editing.snapshot) : undefined} />
             ) : (
                 <div className={`grid items-start gap-5 ${snapshot ? 'xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]' : ''}`}>
                     {snapshot && (
@@ -90,6 +119,18 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
                         chartLabel={monthView ? '12 tháng gần nhất · VNĐ' : `Năm ${year} · VNĐ`}
                         onSelectMonth={selectMonth} />
                 </div>
+            )}
+            {pendingDelete && (
+                <ConfirmModal isOpen onClose={() => setPendingDelete(null)} onConfirm={confirmDelete}
+                    title={`Xóa bản ghi tháng ${formatMonth(pendingDelete.month)}?`}
+                    description={(
+                        <>
+                            <p>Số dư, ngày ghi nhận và ghi chú của tháng này sẽ bị xóa.</p>
+                            {deleteError && <p role="alert" className="mt-3 text-rose-700 dark:text-rose-300">{deleteError}</p>}
+                        </>
+                    )}
+                    icon={Trash2} iconColorClass="text-rose-600 dark:text-rose-300" iconBgClass="bg-rose-100"
+                    confirmText="Xóa bản ghi" confirmVariant="danger" isProcessing={isDeleting} loadingText="Đang xóa…" />
             )}
         </div>
     );

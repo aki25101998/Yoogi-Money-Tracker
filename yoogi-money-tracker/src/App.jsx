@@ -4,7 +4,7 @@ import { addTransaction, updateTransaction, deleteTransaction } from './utils/su
 import { useAuth } from './hooks/useAuth';
 import { useAppData } from './hooks/useAppData';
 import { useRecurringTransactions } from './hooks/useRecurringTransactions';
-import { saveMonthlyDailyBudget, saveNetWorthSnapshot } from './services/monthlyFinanceService';
+import { deleteNetWorthSnapshot, saveMonthlyDailyBudget, saveNetWorthSnapshot } from './services/monthlyFinanceService';
 import { getPageFromLocation, getUrlFromPage, getPageTitle } from './utils/routes';
 
 // Layout
@@ -222,7 +222,7 @@ export default function App() {
                     isOffline={isOffline}
                     onSaveSettings={async (month, newSettings) => {
                         const row = await saveMonthlyDailyBudget(user.uid, month, newSettings);
-                        updateMonth('monthlyDailyBudgets', row);
+                        updateMonth('monthlyDailyBudgets', row.month, row);
                     }}
                     onOpenAddTransaction={(initialData) => {
                         setGlobalTransactionInitialData(initialData);
@@ -255,7 +255,11 @@ export default function App() {
                     hasInstallmentTotals={hasInstallmentTotals}
                     onSave={async (month, values) => {
                         const row = await saveNetWorthSnapshot(user.uid, month, values);
-                        updateMonth('netWorthSnapshots', row);
+                        updateMonth('netWorthSnapshots', row.month, row);
+                    }}
+                    onDelete={async (snapshot) => {
+                        await deleteNetWorthSnapshot(user.uid, snapshot.month.slice(0, 7), snapshot.updatedAt);
+                        updateMonth('netWorthSnapshots', snapshot.month);
                     }}
                 />
             );
