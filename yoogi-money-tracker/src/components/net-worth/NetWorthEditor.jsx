@@ -1,20 +1,21 @@
-import React, { useState } from 'react';
-import { ClipboardCopy, Save } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, ClipboardCopy, Loader2, Save } from 'lucide-react';
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
 import { formatMonth } from '../../utils/dates';
 import { getNetWorthTotals, NET_WORTH_FIELDS } from '../../utils/netWorth';
+import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
 
-const sections = [
-    { title: 'Tài sản', fields: NET_WORTH_FIELDS.slice(0, 4) },
-    { title: 'Các khoản nợ', fields: NET_WORTH_FIELDS.slice(4) }
-];
-
-const NetWorthEditor = ({ month, snapshot, previous, estimatedInstallmentDebt, onSave, onCancel }) => {
+const NetWorthEditor = ({ month, snapshot, previous, estimatedInstallmentDebt, focusNote, onSave, onCancel }) => {
     const [values, setValues] = useState(snapshot ?? {});
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
     const totals = getNetWorthTotals(values);
+    const noteInput = useRef(null);
+
+    useEffect(() => {
+        if (focusNote) noteInput.current?.focus();
+    }, [focusNote]);
 
     const save = async (event) => {
         event.preventDefault();
@@ -30,57 +31,74 @@ const NetWorthEditor = ({ month, snapshot, previous, estimatedInstallmentDebt, o
         }
     };
 
+    const noteField = (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-300/20 dark:bg-[#2d2926] sm:p-4">
+            <label htmlFor="net-worth-note" className="mb-2 flex items-center gap-2 text-sm font-bold text-amber-950 dark:text-amber-100">
+                <BookOpen className="h-4 w-4 text-amber-700 dark:text-amber-300" aria-hidden="true" /> Ghi chú tháng
+            </label>
+            <textarea ref={noteInput} id="net-worth-note" rows={3} maxLength={2000} disabled={isSaving} value={values.note ?? ''}
+                onChange={(e) => setValues(current => ({ ...current, note: e.target.value }))}
+                placeholder="Điều gì làm tài sản ròng thay đổi trong tháng này?"
+                className="block w-full scroll-mt-24 rounded-xl border border-amber-200 bg-white/80 px-3 py-2.5 text-sm leading-relaxed text-amber-950 outline-none placeholder:text-amber-900/65 focus:border-amber-600 focus:ring-2 focus:ring-amber-500/30 dark:border-amber-300/25 dark:bg-slate-950/30 dark:text-amber-100 dark:placeholder:text-amber-200/65" />
+        </div>
+    );
+
     return (
-        <form onSubmit={save} className="space-y-5 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-800 sm:p-6">
+        <form onSubmit={save} className={`${panelClass} space-y-5 p-4 sm:p-6`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                    <h2 className="font-bold text-slate-900 dark:text-white">{snapshot ? 'Chỉnh sửa' : 'Ghi nhận'} tháng {formatMonth(month)}</h2>
+                    <h2 className="text-xl font-bold tracking-tight text-teal-900 dark:text-teal-100">{snapshot ? 'Chỉnh sửa' : 'Ghi nhận'} tháng {formatMonth(month)}</h2>
                     <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Nhập số dư tại thời điểm chốt, tính bằng VNĐ.</p>
                 </div>
                 {!snapshot && previous && (
                     <button type="button" disabled={isSaving} onClick={() => setValues(current => ({
                         ...current,
                         ...Object.fromEntries(NET_WORTH_FIELDS.map(({ key }) => [key, current[key] ?? previous[key]]))
-                    }))} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-700">
-                        <ClipboardCopy className="h-4 w-4" /> Dùng số dư {formatMonth(previous.month)}
+                    }))} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20">
+                        <ClipboardCopy className="pointer-events-none h-4 w-4" aria-hidden="true" /> Dùng số dư {formatMonth(previous.month)}
                     </button>
                 )}
             </div>
 
-            <div className="grid gap-5 md:grid-cols-2">
-                {sections.map(({ title, fields }) => (
-                    <fieldset key={title} disabled={isSaving} className="min-w-0 space-y-4 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
-                        <legend className="px-1 text-sm font-bold text-slate-800 dark:text-slate-200">{title}</legend>
-                        {fields.map(({ key, label, hint }) => (
-                            <div key={key}>
-                                <label htmlFor={`net-worth-${key}`} className="mb-1 block text-sm font-medium text-slate-800 dark:text-slate-200">{label}</label>
-                                <AmountInput id={`net-worth-${key}`} value={values[key] ?? ''} placeholder="0" onChange={(value) => setValues(current => ({ ...current, [key]: value }))} />
-                                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{hint}</p>
-                                {key === 'installmentDebt' && estimatedInstallmentDebt != null && (
-                                    <button type="button" onClick={() => setValues(current => ({ ...current, installmentDebt: estimatedInstallmentDebt }))}
-                                        className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-sm font-medium text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300">
-                                        Dùng số dư từ Trả góp · {formatCurrency(estimatedInstallmentDebt)}
-                                    </button>
-                                )}
-                            </div>
-                        ))}
+            {focusNote && noteField}
+            <div className="grid items-start gap-5 md:grid-cols-2">
+                {fieldGroups.map(({ title, fields, accent }) => (
+                    <fieldset key={title} disabled={isSaving} className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-950/20 sm:p-4">
+                        <legend className={`px-1.5 text-xs font-bold uppercase tracking-wider ${accent}`}>{title}</legend>
+                        {fields.map(({ key, label, hint }) => {
+                            const { icon: Icon, badge, amount } = fieldStyles[key];
+                            return (
+                                <div key={key}>
+                                    <label htmlFor={`net-worth-${key}`} className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                        <span className={`shrink-0 rounded-lg p-1.5 ${badge}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>{label}
+                                    </label>
+                                    <AmountInput id={`net-worth-${key}`} value={values[key] ?? ''} placeholder="0" onChange={(value) => setValues(current => ({ ...current, [key]: value }))}
+                                        className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-semibold tabular-nums outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/25 dark:border-slate-600 dark:bg-slate-900 ${amount}`} />
+                                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{hint}</p>
+                                    {key === 'installmentDebt' && estimatedInstallmentDebt != null && (
+                                        <button type="button" onClick={() => setValues(current => ({ ...current, installmentDebt: estimatedInstallmentDebt }))}
+                                            className="mt-2 rounded-xl bg-orange-100 px-3 py-2 text-left text-sm font-semibold text-orange-900 transition hover:bg-orange-200 active:scale-95 dark:bg-orange-400/15 dark:text-orange-200 dark:hover:bg-orange-400/25">
+                                            Dùng số dư từ Trả góp · {formatCurrency(estimatedInstallmentDebt)}
+                                        </button>
+                                    )}
+                                </div>
+                            );
+                        })}
                     </fieldset>
                 ))}
             </div>
-            <div>
-                <label htmlFor="net-worth-note" className="mb-1 block text-sm font-medium text-slate-800 dark:text-slate-200">Ghi chú tháng</label>
-                <textarea id="net-worth-note" rows={3} maxLength={2000} disabled={isSaving} value={values.note ?? ''}
-                    onChange={(e) => setValues(current => ({ ...current, note: e.target.value }))}
-                    placeholder="Ghi lại thay đổi đáng chú ý trong tháng"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
-            </div>
+            {!focusNote && noteField}
             {error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{error}</p>}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-700">
-                <p className="break-words text-sm text-slate-600 dark:text-slate-300">Tài sản ròng <strong className="ml-1 text-slate-900 dark:text-white">{formatCurrency(totals.netWorth)}</strong></p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-teal-50 px-3 py-3 dark:bg-teal-400/10 sm:px-4">
+                <div className="min-w-0 text-sm text-teal-800 dark:text-teal-200">
+                    <span>Tài sản ròng</span>
+                    <p className={`text-lg font-bold tabular-nums [overflow-wrap:anywhere] ${totals.netWorth < 0 ? 'text-rose-800 dark:text-rose-300' : 'text-teal-950 dark:text-teal-100'}`}>{formatCurrency(totals.netWorth)}</p>
+                </div>
                 <div className="flex gap-2">
-                    <button type="button" disabled={isSaving} onClick={onCancel} className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-700">Hủy</button>
-                    <button type="submit" disabled={isSaving} className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 disabled:opacity-60">
-                        <Save className="h-4 w-4" /> {isSaving ? 'Đang lưu…' : 'Lưu tháng'}
+                    <button type="button" disabled={isSaving} onClick={onCancel} className="min-h-11 rounded-xl px-3 py-2 text-sm font-semibold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:text-teal-200 dark:hover:bg-teal-400/15">Hủy</button>
+                    <button type="submit" disabled={isSaving} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-sm font-bold text-white transition hover:bg-teal-800 active:scale-95 disabled:opacity-60 dark:bg-teal-300 dark:text-teal-950 dark:hover:bg-teal-200">
+                        {isSaving ? <Loader2 className="pointer-events-none h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="pointer-events-none h-4 w-4" aria-hidden="true" />}
+                        {isSaving ? 'Đang lưu…' : 'Lưu tháng'}
                     </button>
                 </div>
             </div>
