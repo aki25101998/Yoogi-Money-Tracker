@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, ClipboardCopy, Loader2, Save } from 'lucide-react';
+import { BookOpen, Calendar, ClipboardCopy, Loader2, Save } from 'lucide-react';
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
 import { formatMonth } from '../../utils/dates';
 import { getNetWorthTotals, NET_WORTH_FIELDS } from '../../utils/netWorth';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
 
-const NetWorthEditor = ({ month, snapshot, previous, estimatedInstallmentDebt, focusNote, onSave, onCancel }) => {
-    const [values, setValues] = useState(snapshot ?? {});
+const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallmentDebt, focusNote, onSave, onCancel }) => {
+    const [values, setValues] = useState(() => ({ ...snapshot, recordedOn: snapshot ? snapshot.recordedOn ?? '' : today }));
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
     const totals = getNetWorthTotals(values);
@@ -61,6 +61,18 @@ const NetWorthEditor = ({ month, snapshot, previous, estimatedInstallmentDebt, f
             </div>
 
             {focusNote && noteField}
+            <div className="flex flex-wrap items-end justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-3 py-3 dark:border-sky-400/25 dark:bg-sky-400/10 sm:px-4">
+                <div className="min-w-0">
+                    <label htmlFor="net-worth-recorded-on" className="flex items-center gap-2 text-sm font-bold text-sky-950 dark:text-sky-100">
+                        <Calendar className="h-4 w-4 text-sky-700 dark:text-sky-300" aria-hidden="true" /> Ngày ghi nhận
+                    </label>
+                    <p id="net-worth-recorded-on-hint" className="mt-1 text-xs text-sky-900/80 dark:text-sky-200">Ngày bạn nhập hoặc chốt số liệu cho tháng này.</p>
+                </div>
+                <input id="net-worth-recorded-on" type="date" min="1000-01-01" max={today} required={!snapshot}
+                    disabled={isSaving} value={values.recordedOn} aria-describedby="net-worth-recorded-on-hint"
+                    onChange={(event) => setValues(current => ({ ...current, recordedOn: event.target.value }))}
+                    className="min-h-10 max-w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm font-semibold text-sky-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/25 dark:border-sky-400/30 dark:bg-slate-900 dark:text-sky-100" />
+            </div>
             <div className="grid items-start gap-5 md:grid-cols-2">
                 {fieldGroups.map(({ title, fields, accent }) => (
                     <fieldset key={title} disabled={isSaving} className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-950/20 sm:p-4">

@@ -3,22 +3,27 @@ import { CheckCircle2 } from 'lucide-react';
 import NetWorthEditor from '../components/net-worth/NetWorthEditor';
 import NetWorthHistory from '../components/net-worth/NetWorthHistory';
 import NetWorthOverview from '../components/net-worth/NetWorthOverview';
+import NetWorthPeriodFilter from '../components/net-worth/NetWorthPeriodFilter';
 import { NetWorthBreakdown, NetWorthNote } from '../components/net-worth/NetWorthDetails';
 import { panelClass } from '../components/net-worth/netWorthStyles';
 import { formatMonth, getLocalDateStr, isMonthKey } from '../utils/dates';
-import { getNetWorthTotals } from '../utils/netWorth';
+import { filterNetWorthSnapshots, getNetWorthTotals } from '../utils/netWorth';
 import { calculateItemStats } from '../utils/calculations';
 
 export default function NetWorthPage({ snapshots, isReady, isOffline, installments, transactions, hasInstallmentTotals, onSave }) {
-    const currentMonth = getLocalDateStr(new Date()).slice(0, 7);
-    const [month, setMonth] = useState(currentMonth);
+    const today = getLocalDateStr(new Date());
+    const currentMonth = today.slice(0, 7);
+    const [filter, setFilter] = useState({ mode: 'month', month: currentMonth, year: today.slice(0, 4), day: today });
+    const { mode, month, year } = filter;
+    const monthView = mode === 'month';
     const [editing, setEditing] = useState(null);
     const [savedMonth, setSavedMonth] = useState(null);
     const history = useMemo(() => snapshots.map(item => ({ ...item, ...getNetWorthTotals(item) }))
         .sort((left, right) => right.month.localeCompare(left.month)), [snapshots]);
     const monthDate = `${month}-01`;
-    const snapshot = history.find(item => item.month === monthDate);
-    const previous = history.find(item => item.month < monthDate);
+    const snapshot = monthView ? history.find(item => item.month === monthDate) : null;
+    const previous = monthView ? history.find(item => item.month < monthDate) : null;
+    const visibleHistory = filterNetWorthSnapshots(history, mode, filter[mode]);
     const canEstimateDebt = Boolean(editing) && month === currentMonth && hasInstallmentTotals;
     const estimatedInstallmentDebt = useMemo(() => {
         if (!canEstimateDebt) return null;
@@ -30,9 +35,14 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
 
     const selectMonth = (value) => {
         if (isMonthKey(value) && value <= currentMonth) {
-            setMonth(value);
+            setFilter(current => ({ ...current, mode: 'month', month: value, year: value.slice(0, 4) }));
             setSavedMonth(null);
         }
+    };
+
+    const changePeriod = (value) => {
+        if (monthView) selectMonth(value);
+        else setFilter(current => ({ ...current, [mode]: value }));
     };
 
     const save = async (values) => {
@@ -48,9 +58,11 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
 
     return (
         <div className="space-y-5 pb-12">
+            <NetWorthPeriodFilter mode={mode} value={filter[mode]} today={today} disabled={Boolean(editing)}
+                onModeChange={(nextMode) => { setFilter(current => ({ ...current, mode: nextMode })); setSavedMonth(null); }}
+                onChange={changePeriod} />
             <NetWorthOverview month={month} currentMonth={currentMonth} snapshot={snapshot} previous={previous}
-                isReady={isReady} isOffline={isOffline} isEditing={Boolean(editing)}
-                onSelectMonth={selectMonth} onEdit={() => openEditor()} />
+                showMonth={monthView && isReady && !editing} isOffline={isOffline} onEdit={() => openEditor()} />
 
             {savedMonth === month && (
                 <p role="status" className="flex items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 dark:border-emerald-400/25 dark:bg-emerald-400/10 dark:text-emerald-200">
@@ -62,7 +74,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
                     {isOffline ? 'Chưa có dữ liệu tài sản ròng trên thiết bị này.' : 'Đang tải dữ liệu tài sản ròng…'}
                 </p>
             ) : editing ? (
-                <NetWorthEditor month={month} snapshot={editing.snapshot} previous={editing.previous}
+                <NetWorthEditor month={month} today={today} snapshot={editing.snapshot} previous={editing.previous}
                     estimatedInstallmentDebt={estimatedInstallmentDebt} focusNote={editing.focusNote}
                     onSave={save} onCancel={() => setEditing(null)} />
             ) : (
@@ -73,7 +85,10 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
                             <NetWorthBreakdown snapshot={snapshot} />
                         </div>
                     )}
-                    <NetWorthHistory snapshots={history} currentMonth={currentMonth} selectedMonth={month} onSelectMonth={selectMonth} />
+                    <NetWorthHistory snapshots={visibleHistory} selectedMonth={monthView ? month : null} mode={mode}
+                        chartEndMonth={monthView ? currentMonth : mode === 'year' ? `${year}-12` : null}
+                        chartLabel={monthView ? '12 tháng gần nhất · VNĐ' : `Năm ${year} · VNĐ`}
+                        onSelectMonth={selectMonth} />
                 </div>
             )}
         </div>

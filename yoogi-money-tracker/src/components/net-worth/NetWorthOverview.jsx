@@ -1,5 +1,5 @@
-import { ArrowDownRight, ArrowUpRight, LineChart, Minus, Pencil, Plus, Wallet, CreditCard } from 'lucide-react';
-import { formatMonth } from '../../utils/dates';
+import { ArrowDownRight, ArrowUpRight, Calendar, LineChart, Minus, Pencil, Plus, Wallet, CreditCard } from 'lucide-react';
+import { formatDateKey, formatMonth } from '../../utils/dates';
 import { formatCurrency } from '../../utils/formatters';
 
 const trendAppearance = {
@@ -26,7 +26,7 @@ const totals = [
     { key: 'debt', label: 'Tổng nợ', icon: CreditCard, style: 'text-amber-200 bg-amber-300/[0.08] ring-amber-200/20' }
 ];
 
-export default function NetWorthOverview({ month, currentMonth, snapshot, previous, isReady, isOffline, isEditing, onSelectMonth, onEdit }) {
+export default function NetWorthOverview({ month, currentMonth, snapshot, previous, showMonth, isOffline, onEdit }) {
     const change = snapshot && previous ? snapshot.netWorth - previous.netWorth : null;
 
     return (
@@ -40,12 +40,17 @@ export default function NetWorthOverview({ month, currentMonth, snapshot, previo
                     </div>
                     <h1 className="text-lg font-bold tracking-tight text-teal-50 sm:text-xl">Tài sản ròng</h1>
                 </div>
-                <input type="month" aria-label="Chọn tháng tài sản ròng" min="1000-01" max={currentMonth} value={month}
-                    disabled={isEditing} onChange={(event) => onSelectMonth(event.target.value)}
-                    className="min-w-0 max-w-full rounded-xl bg-slate-950/30 px-2.5 py-2 text-sm font-semibold text-teal-100 outline-none ring-1 ring-inset ring-teal-100/25 [color-scheme:dark] focus-visible:ring-2 focus-visible:ring-teal-300 disabled:opacity-60" />
+                {showMonth && snapshot && (
+                    <p className="inline-flex items-center gap-2 rounded-xl bg-slate-950/30 px-3 py-2 text-xs font-semibold text-teal-100 ring-1 ring-inset ring-teal-100/25 sm:text-sm">
+                        <Calendar className="h-4 w-4 shrink-0 text-teal-300" aria-hidden="true" />
+                        {snapshot.recordedOn ? (
+                            <span>Ngày ghi nhận <time dateTime={snapshot.recordedOn}>{formatDateKey(snapshot.recordedOn)}</time></span>
+                        ) : 'Chưa chọn ngày ghi nhận'}
+                    </p>
+                )}
             </div>
 
-            {isReady && !isEditing && (
+            {showMonth && (
                 <div className="mt-5 border-t border-teal-100/15 pt-5 sm:mt-7 sm:pt-6">
                     <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
                         <div className="min-w-0 flex-1 basis-56">

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { calculateDailyDiscipline } from '../hooks/useDailyDiscipline';
 import { getMonthlyBudgetConfig, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
-import { getNetWorthTotals, validateNetWorth } from '../utils/netWorth';
+import { filterNetWorthSnapshots, getNetWorthTotals, validateNetWorth } from '../utils/netWorth';
 import { getPageFromLocation, getPageTitle } from '../utils/routes';
 
 vi.mock('../config/supabase', () => ({ supabase: {} }));
@@ -62,5 +62,22 @@ describe('monthly finances', () => {
     it('opens the net worth page through a direct URL', () => {
         expect(getPageFromLocation('/net-worth')).toBe('net-worth');
         expect(getPageTitle('net-worth')).toBe('Tài sản ròng | Yoogi Money Tracker');
+    });
+
+    it('stores the recording date independently of the snapshot month', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        const november = await saveNetWorthSnapshot('user-1', '2025-11', { recordedOn: '2026-01-07' }, client);
+        const december = await saveNetWorthSnapshot('user-1', '2025-12', { recordedOn: '2026-01-07' }, client);
+        const legacy = await saveNetWorthSnapshot('user-1', '2026-01', {}, client);
+
+        expect(rows.get('user-1/2025-11-01').recorded_on).toBe('2026-01-07');
+        expect(november.recordedOn).toBe('2026-01-07');
+        expect(legacy.recordedOn).toBeUndefined();
+        expect(filterNetWorthSnapshots([november, december, legacy], 'day', '2026-01-07')).toEqual([november, december]);
+        expect(filterNetWorthSnapshots([november, december, legacy], 'year', '2026')).toEqual([legacy]);
+        expect(validateNetWorth({ recordedOn: '' }).recordedOn).toBeNull();
+        expect(validateNetWorth({ recordedOn: '2024-02-29' }).recordedOn).toBe('2024-02-29');
+        expect(() => validateNetWorth({ recordedOn: '2025-02-29' })).toThrow('Ngày ghi nhận');
+        expect(() => validateNetWorth({ recordedOn: '9999-01-01' })).toThrow('Ngày ghi nhận');
     });
 });
