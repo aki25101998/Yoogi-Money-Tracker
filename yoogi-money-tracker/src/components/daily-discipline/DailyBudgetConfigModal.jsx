@@ -59,6 +59,7 @@ const COMMON_LIMIT_CHIPS = [
 
 const DailyBudgetConfigModal = ({
     isOpen,
+    monthLabel,
     onClose,
     config,
     categories = [],
@@ -186,7 +187,7 @@ const DailyBudgetConfigModal = ({
         <div
             className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs"
             onClick={(e) => {
-                if (e.target === e.currentTarget) {
+                if (e.target === e.currentTarget && !isSaving) {
                     onClose?.();
                 }
             }}
@@ -200,11 +201,12 @@ const DailyBudgetConfigModal = ({
                 {/* Header */}
                 <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-700/80 flex items-center justify-between shrink-0">
                     <h3 id="daily-budget-config-title" className="text-lg sm:text-xl font-bold text-slate-800 dark:text-white">
-                        Cài Đặt Hạn Mức Kỷ Luật Ngày
+                        {monthLabel ? `Hạn mức ngày · Tháng ${monthLabel}` : 'Cài Đặt Hạn Mức Kỷ Luật Ngày'}
                     </h3>
                     <button
                         type="button"
                         onClick={onClose}
+                        disabled={isSaving}
                         className="p-2 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
                         aria-label="Đóng"
                     >

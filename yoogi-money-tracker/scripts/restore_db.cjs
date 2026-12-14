@@ -10,6 +10,7 @@ const legacyTables = [
   'categories', 'wallets', 'installments', 'debts', 'recurring_transactions', 'transactions'
 ];
 const extraTables = ['ai_chat_history', 'budget_settings', 'budget_portfolios', 'daily_budget_settings'];
+const monthlyTables = ['monthly_daily_budget_settings', 'net_worth_snapshots'];
 
 async function restoreDb() {
   const [backupFile, confirmation] = process.argv.slice(2);
@@ -26,8 +27,8 @@ async function restoreDb() {
   const data = saved.format ? decryptBackup(saved, await fs.readFile(
     process.env.YOOGI_BACKUP_PRIVATE_KEY_FILE || path.join(os.homedir(), '.yoogi-money-tracker', 'backup.private.pem')
   )) : saved;
-  const complete = extraTables.some(table => table in data);
-  const tableNames = complete ? [...legacyTables, ...extraTables] : legacyTables;
+  const version = monthlyTables.some(table => table in data) ? 3 : extraTables.some(table => table in data) ? 2 : 1;
+  const tableNames = [...legacyTables, ...(version >= 2 ? extraTables : []), ...(version === 3 ? monthlyTables : [])];
   if (!tableNames.every(table => Array.isArray(data[table]))) throw new Error('Backup is missing required tables.');
 
   const supabase = createClient(url, publicKey, { auth: { autoRefreshToken: false, persistSession: false } });
@@ -40,7 +41,7 @@ async function restoreDb() {
 
   const { error } = await supabase.rpc('restore_user_data_atomic', {
     p_user_id: user.id,
-    p_payload: complete ? { version: 2, tables, counts } : tables
+    p_payload: version >= 2 ? { version, tables, counts } : tables
   }).setHeader('Authorization', 'Bearer ' + sessionToken);
   if (error) throw new Error(error.message);
   console.log('Restored the signed-in user’s data in one database transaction.');

@@ -4,7 +4,7 @@ import { addTransaction, updateTransaction, deleteTransaction } from './utils/su
 import { useAuth } from './hooks/useAuth';
 import { useAppData } from './hooks/useAppData';
 import { useRecurringTransactions } from './hooks/useRecurringTransactions';
-import { saveDailyBudgetSettings } from './services/dailyBudgetService';
+import { saveMonthlyDailyBudget, saveNetWorthSnapshot } from './services/monthlyFinanceService';
 import { getPageFromLocation, getUrlFromPage, getPageTitle } from './utils/routes';
 
 // Layout
@@ -13,6 +13,7 @@ import Layout from './components/Layout';
 // Pages (Lazy Loaded)
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const DailyDisciplinePage = lazy(() => import('./pages/DailyDisciplinePage'));
+const NetWorthPage = lazy(() => import('./pages/NetWorthPage'));
 const TransactionsPage = lazy(() => import('./pages/TransactionsPage'));
 const InstallmentsPage = lazy(() => import('./pages/InstallmentsPage'));
 const DebtsPage = lazy(() => import('./pages/DebtsPage'));
@@ -34,7 +35,8 @@ export default function App() {
         installments, transactions, categories, aiMemories, abbreviations,
         wallets, payers, debtors, debts, recurringTransactions, lenders,
         budgetSettings, budgetPortfolios, userSettings, isDataLoading, loadError,
-        dailyBudgetSettings, setDailyBudgetSettings, isOffline
+        dailyBudgetSettings, monthlyDailyBudgets, isMonthlyBudgetReady,
+        netWorthSnapshots, isNetWorthReady, hasInstallmentTotals, updateMonth, isOffline
     } = useAppData(user);
 
     useRecurringTransactions(user, recurringTransactions);
@@ -209,20 +211,18 @@ export default function App() {
         } else if (activePage === 'daily-discipline') {
             PageComponent = (
                 <DailyDisciplinePage
+                    key={user.uid}
                     user={user}
                     transactions={transactions}
                     categories={categories}
                     wallets={wallets}
                     dailyBudgetSettings={dailyBudgetSettings}
-                    onSaveSettings={async (newSettings) => {
-                        setDailyBudgetSettings(newSettings);
-                        if (user) {
-                            try {
-                                await saveDailyBudgetSettings(user.uid, newSettings);
-                            } catch (err) {
-                                console.warn('Lỗi khi lưu Supabase daily_budget_settings (đã lưu offline vào máy):', err);
-                            }
-                        }
+                    monthlyDailyBudgets={monthlyDailyBudgets}
+                    isMonthlyBudgetReady={isMonthlyBudgetReady}
+                    isOffline={isOffline}
+                    onSaveSettings={async (month, newSettings) => {
+                        const row = await saveMonthlyDailyBudget(user.uid, month, newSettings);
+                        updateMonth('monthlyDailyBudgets', row);
                     }}
                     onOpenAddTransaction={(initialData) => {
                         setGlobalTransactionInitialData(initialData);
@@ -240,6 +240,22 @@ export default function App() {
                                 alert('Lỗi khi xóa giao dịch: ' + err.message);
                             }
                         }
+                    }}
+                />
+            );
+        } else if (activePage === 'net-worth') {
+            PageComponent = (
+                <NetWorthPage
+                    key={user.uid}
+                    snapshots={netWorthSnapshots}
+                    isReady={isNetWorthReady}
+                    isOffline={isOffline}
+                    installments={installments}
+                    transactions={transactions}
+                    hasInstallmentTotals={hasInstallmentTotals}
+                    onSave={async (month, values) => {
+                        const row = await saveNetWorthSnapshot(user.uid, month, values);
+                        updateMonth('netWorthSnapshots', row);
                     }}
                 />
             );

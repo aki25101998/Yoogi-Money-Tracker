@@ -5,24 +5,34 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { encryptBackup } = require('./backupCrypto.cjs');
 
+const MONTHLY_TABLES = ['monthly_daily_budget_settings', 'net_worth_snapshots'];
 const TABLES = [
   'settings', 'abbreviations', 'ai_memory', 'lenders', 'debtors', 'payers',
   'categories', 'wallets', 'installments', 'debts', 'recurring_transactions',
-  'transactions', 'ai_chat_history', 'budget_settings', 'budget_portfolios', 'daily_budget_settings'
+  'transactions', 'ai_chat_history', 'budget_settings', 'budget_portfolios', 'daily_budget_settings',
+  ...MONTHLY_TABLES
 ];
 
 async function readTable(supabase, table) {
-  const key = table === 'daily_budget_settings' ? 'user_id' : 'id';
+  const isMonthly = MONTHLY_TABLES.includes(table);
+  const key = isMonthly || table === 'daily_budget_settings' ? 'user_id' : 'id';
   const rows = [];
-  let lastId;
+  let lastRow;
   while (true) {
     let query = supabase.from(table).select('*').order(key).limit(500);
-    if (lastId !== undefined) query = query.gt(key, lastId);
+    if (isMonthly) {
+      query = query.order('month');
+      if (lastRow) {
+        query = query.or(`user_id.gt.${lastRow.user_id},and(user_id.eq.${lastRow.user_id},month.gt.${lastRow.month})`);
+      }
+    } else if (lastRow) {
+      query = query.gt(key, lastRow[key]);
+    }
     const { data, error } = await query;
     if (error) throw new Error('Failed to back up table ' + table + ': ' + error.message);
     if (!data.length) return rows;
     rows.push(...data);
-    lastId = data.at(-1)[key];
+    lastRow = data.at(-1);
   }
 }
 

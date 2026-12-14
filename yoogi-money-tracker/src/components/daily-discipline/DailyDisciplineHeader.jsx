@@ -33,7 +33,9 @@ const DailyDisciplineHeader = ({
     selectedMonth,
     onSelectMonth,
     dailyLimit = 150000,
-    onOpenConfig
+    onOpenConfig,
+    isConfigDisabled = false,
+    configStatus
 }) => {
     // Current month in local format 'YYYY-MM'
     const currentMonthStr = useMemo(() => {
@@ -105,7 +107,8 @@ const DailyDisciplineHeader = ({
                     <button
                         type="button"
                         onClick={onOpenConfig}
-                        className="p-2 sm:px-3 sm:py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-xl transition-all active:scale-95 flex items-center gap-1.5 border border-slate-200/60 dark:border-slate-600 shadow-sm"
+                        disabled={isConfigDisabled}
+                        className="p-2 sm:px-3 sm:py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-xl transition-all active:scale-95 flex items-center gap-1.5 border border-slate-200/60 dark:border-slate-600 shadow-sm disabled:opacity-50"
                         title="Cấu hình kỷ luật"
                         aria-label="Cấu hình kỷ luật"
                     >
@@ -164,6 +167,7 @@ const DailyDisciplineHeader = ({
                     </button>
                 )}
             </div>
+            {configStatus && <p role="status" className="text-xs text-slate-500 dark:text-slate-400">{configStatus}</p>}
         </div>
     );
 };

@@ -1,0 +1,66 @@
+import { describe, expect, it, vi } from 'vitest';
+import { calculateDailyDiscipline } from '../hooks/useDailyDiscipline';
+import { getMonthlyBudgetConfig, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
+import { getNetWorthTotals, validateNetWorth } from '../utils/netWorth';
+import { getPageFromLocation, getPageTitle } from '../utils/routes';
+
+vi.mock('../config/supabase', () => ({ supabase: {} }));
+
+function monthlyClient(expectedTable) {
+    const rows = new Map();
+    const client = {
+        from(table) {
+            expect(table).toBe(expectedTable);
+            return {
+                upsert(row, options) {
+                    expect(options.onConflict).toBe('user_id,month');
+                    rows.set(`${row.user_id}/${row.month}`, row);
+                    return { select: () => ({ single: async () => ({ data: row }) }) };
+                }
+            };
+        }
+    };
+    return { client, rows };
+}
+
+describe('monthly finances', () => {
+    it('keeps different calendar limits and classifications when the next month changes', async () => {
+        const fallback = { enabled: true, daily_limit: 150_000, category_ids: ['food'], wallet_ids: [] };
+        const { client, rows } = monthlyClient('monthly_daily_budget_settings');
+        const november = await saveMonthlyDailyBudget('user-1', '2026-11', { ...fallback, daily_limit: 160_000 }, client);
+        await saveMonthlyDailyBudget('user-1', '2026-12', { ...fallback, daily_limit: 180_000 }, client);
+        const december = await saveMonthlyDailyBudget('user-1', '2026-12', { ...fallback, daily_limit: 200_000 }, client);
+        expect(rows.size).toBe(2);
+        const saved = [november, december];
+        expect(getMonthlyBudgetConfig(saved, '2026-10', fallback)).toBe(fallback);
+
+        const transactions = ['2026-11-01', '2026-12-01'].map(date => ({ date, amount: 175_000, type: 'expense', categoryId: 'food' }));
+        const status = (month) => calculateDailyDiscipline({
+            config: getMonthlyBudgetConfig(saved, month, fallback),
+            currentDateStr: '2027-01-01', selectedMonth: month, transactions
+        }).calendarDays[0].status;
+        expect(status('2026-11')).toBe('fail');
+        expect(status('2026-12')).toBe('pass');
+    });
+
+    it('stores net worth balances and notes per month and supports a negative total', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        const november = await saveNetWorthSnapshot('user-1', '2026-11', {
+            cash: '100000', emergencyFund: '500000', crypto: '200000', installmentDebt: '900000', note: '  Chốt tháng 11  '
+        }, client);
+        const december = await saveNetWorthSnapshot('user-1', '2026-12', { emergencyFund: 600_000, otherDebt: 100_000 }, client);
+        expect(rows.size).toBe(2);
+        expect(november.note).toBe('Chốt tháng 11');
+        expect(december.note).toBeNull();
+        expect(getNetWorthTotals(november)).toEqual({ assets: 800_000, debt: 900_000, netWorth: -100_000 });
+        expect(getNetWorthTotals(december).netWorth - getNetWorthTotals(november).netWorth).toBe(600_000);
+        expect(() => validateNetWorth({ crypto: '-1' })).toThrow('Đầu tư coin');
+        expect(() => validateNetWorth({ otherDebt: '123.4' })).toThrow('Nợ khác');
+        await expect(saveNetWorthSnapshot('user-1', '2026-13', {}, client)).rejects.toThrow('Tháng ghi nhận');
+    });
+
+    it('opens the net worth page through a direct URL', () => {
+        expect(getPageFromLocation('/net-worth')).toBe('net-worth');
+        expect(getPageTitle('net-worth')).toBe('Tài sản ròng | Yoogi Money Tracker');
+    });
+});

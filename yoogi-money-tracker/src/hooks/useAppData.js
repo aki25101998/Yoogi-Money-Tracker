@@ -11,6 +11,7 @@ import {
     getDefaultDailyBudgetSettings
 } from '../services/dailyBudgetService';
 import { saveUserAppData, loadUserAppData } from '../services/offlineStorage';
+import { subscribeMonthlyDailyBudgets, subscribeNetWorthSnapshots } from '../services/monthlyFinanceService';
 
 const subscriptions = {
     installments: subscribeInstallments,
@@ -26,6 +27,8 @@ const subscriptions = {
     lenders: subscribeLenders,
     budgetSettings: subscribeBudgetSettings,
     budgetPortfolios: subscribeBudgetPortfolios,
+    monthlyDailyBudgets: subscribeMonthlyDailyBudgets,
+    netWorthSnapshots: subscribeNetWorthSnapshots,
     userSettings: subscribeUserSettings
 };
 
@@ -43,14 +46,16 @@ export const useAppData = (user) => {
     const current = session?.userId === userId ? session : null;
     const data = current?.data ?? defaults;
     const loadError = Object.values(current?.errors ?? {}).some(Boolean);
-    const isDataLoading = Boolean(userId && !loadError && !current?.hasCache
+    const isDataLoading = Boolean(userId && !loadError && !current?.cachedKeys
         && !initialTables.every(key => current?.loaded[key]));
     const [isOffline, setIsOffline] = useState(() => typeof navigator !== 'undefined' ? !navigator.onLine : false);
 
-    const setDailyBudgetSettings = (settings) => {
-        setSession(prev => prev?.userId === userId
-            ? { ...prev, data: { ...prev.data, dailyBudgetSettings: settings } }
-            : prev);
+    const updateMonth = (key, row) => {
+        setSession(prev => {
+            if (prev?.userId !== userId) return prev;
+            const rows = prev.data[key].filter(item => item.month !== row.month);
+            return { ...prev, data: { ...prev.data, [key]: [...rows, row] } };
+        });
     };
 
     // Track online/offline status
@@ -73,7 +78,7 @@ export const useAppData = (user) => {
 
         let active = true;
         let budgetRequest = 0;
-        setSession({ userId, data: defaults, loaded: {}, errors: {}, hasCache: false });
+        setSession({ userId, data: defaults, loaded: {}, errors: {}, cachedKeys: null });
         const updateSession = (update) => {
             if (active) setSession(prev => prev?.userId === userId ? update(prev) : prev);
         };
@@ -81,10 +86,11 @@ export const useAppData = (user) => {
         loadUserAppData(userId).then(cached => {
             if (!cached) return;
             updateSession(prev => {
-                const unread = Object.entries(defaults).filter(([key]) => !prev.loaded[key] && cached[key] != null);
+                const cachedKeys = new Set(Object.keys(defaults).filter(key => cached[key] != null));
+                const unread = [...cachedKeys].filter(key => !prev.loaded[key]);
                 return {
-                    ...prev, hasCache: true,
-                    data: { ...prev.data, ...Object.fromEntries(unread.map(([key]) => [key, cached[key]])) }
+                    ...prev, cachedKeys,
+                    data: { ...prev.data, ...Object.fromEntries(unread.map(key => [key, cached[key]])) }
                 };
             });
         }).catch(error => console.error('Error loading offline snapshot:', error));
@@ -109,7 +115,8 @@ export const useAppData = (user) => {
         const unsubscribe = Object.entries(subscriptions).map(([key, subscribe]) => {
             const table = ({
                 aiMemories: 'ai_memory', recurringTransactions: 'recurring_transactions',
-                budgetSettings: 'budget_settings', budgetPortfolios: 'budget_portfolios', userSettings: 'settings'
+                budgetSettings: 'budget_settings', budgetPortfolios: 'budget_portfolios', userSettings: 'settings',
+                monthlyDailyBudgets: 'monthly_daily_budget_settings', netWorthSnapshots: 'net_worth_snapshots'
             })[key] ?? key;
             return subscribe(userId, value => setLoaded(key, value, table));
         });
@@ -128,8 +135,9 @@ export const useAppData = (user) => {
         });
         refreshBudget();
         const onRestore = (event) => {
-            if (event.detail === 'all') refreshBudget(true);
-            if (event.detail === 'daily_budget_settings') budgetRequest++;
+            const table = typeof event.detail === 'string' ? event.detail : event.detail?.table;
+            if (table === 'all') refreshBudget(true);
+            if (table === 'daily_budget_settings') budgetRequest++;
         };
         window.addEventListener('supabase_mutate', onRestore);
 
@@ -189,5 +197,12 @@ export const useAppData = (user) => {
         return () => clearTimeout(timer);
     }, [userId, data, loadError, hasFullSnapshot]);
 
-    return { ...data, isDataLoading, loadError, setDailyBudgetSettings, isOffline };
+    const isAvailable = (key) => Boolean(current?.loaded[key] || current?.cachedKeys?.has(key));
+    return {
+        ...data, isDataLoading, loadError, updateMonth, isOffline,
+        isMonthlyBudgetReady: isAvailable('monthlyDailyBudgets') && isAvailable('dailyBudgetSettings'),
+        isNetWorthReady: isAvailable('netWorthSnapshots'),
+        hasInstallmentTotals: Boolean(current?.loaded.installments && current?.loaded.transactions
+            && !current.errors.installments && !current.errors.transactions)
+    };
 };

@@ -91,7 +91,7 @@ export const mapToSnakeCase = (obj) => {
 
 // ============================================================
 
-export const createSubscription = (table, userId, callback, orderCol = 'created_at', ascending = true) => {
+export const createSubscription = (table, userId, callback, orderCol = 'created_at', ascending = true, tieBreaker = 'id') => {
     let active = true;
     let requestId = 0;
     const fetchAll = async () => {
@@ -104,7 +104,7 @@ export const createSubscription = (table, userId, callback, orderCol = 'created_
             do {
                 const query = supabase.from(table).select('*').eq('user_id', userId)
                     .order(orderCol, { ascending });
-                if (orderCol !== 'id' && table !== 'daily_budget_settings') query.order('id');
+                if (tieBreaker && orderCol !== tieBreaker && table !== 'daily_budget_settings') query.order(tieBreaker);
                 const { data, error } = await query.range(rows.length, rows.length + pageSize - 1);
                 if (!isCurrent()) return;
                 if (error) throw error;

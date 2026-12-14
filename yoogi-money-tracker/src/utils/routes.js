@@ -5,6 +5,7 @@
 export const VALID_PAGES = [
     'dashboard',
     'daily-discipline',
+    'net-worth',
     'transactions',
     'installments',
     'debts',
@@ -96,6 +97,8 @@ export function getPageTitle(page) {
             return 'Tổng quan | Yoogi Money Tracker';
         case 'daily-discipline':
             return 'Kỷ luật | Yoogi Money Tracker';
+        case 'net-worth':
+            return 'Tài sản ròng | Yoogi Money Tracker';
         case 'transactions':
             return 'Giao dịch | Yoogi Money Tracker';
         case 'installments':

@@ -13,6 +13,7 @@ import {
     Users,
     Clock,
     CalendarCheck,
+    LineChart,
     WifiOff
 } from 'lucide-react';
 
@@ -21,6 +22,7 @@ const VersionHistorySidebar = React.lazy(() => import('./VersionHistorySidebar')
 const NAV_ITEMS = [
     { id: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard },
     { id: 'daily-discipline', label: 'Kỷ luật', icon: CalendarCheck },
+    { id: 'net-worth', label: 'Tài sản ròng', mobileLabel: 'Tài sản', icon: LineChart },
     { id: 'transactions', label: 'Giao dịch', icon: ArrowRightLeft },
     { id: 'installments', label: 'Trả góp', icon: CreditCard },
     { id: 'debts', label: 'Sổ nợ', icon: Users },
@@ -212,7 +214,9 @@ const Layout = ({ children, activePage, onNavigate, user, onLogout, theme, onTog
                                         onNavigate(item.id);
                                     }
                                 }}
-                                className={`flex flex-col items-center justify-center gap-0.5 py-1 px-2 rounded-xl transition-all min-w-[56px] ${
+                                aria-label={item.label}
+                                aria-current={isActive ? 'page' : undefined}
+                                className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1 transition-all ${
                                     isActive
                                         ? 'text-emerald-600 dark:text-emerald-400'
                                         : 'text-slate-400 dark:text-slate-500'
@@ -221,8 +225,8 @@ const Layout = ({ children, activePage, onNavigate, user, onLogout, theme, onTog
                                 <div className={`p-1 rounded-lg transition-colors pointer-events-none ${isActive ? 'bg-emerald-50 dark:bg-emerald-900/30' : ''}`}>
                                     <Icon className="w-5 h-5 pointer-events-none" />
                                 </div>
-                                <span className={`text-[10px] font-medium pointer-events-none ${isActive ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
-                                    {item.label}
+                                <span className={`whitespace-nowrap text-[9px] min-[375px]:text-[10px] font-medium pointer-events-none ${isActive ? 'text-emerald-700 dark:text-emerald-300' : ''}`}>
+                                    {item.mobileLabel ?? item.label}
                                 </span>
                             </a>
                         );

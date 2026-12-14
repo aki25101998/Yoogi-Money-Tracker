@@ -11,3 +11,12 @@ export const getLocalDateStr = (dateInput) => {
     if (isNaN(d.getTime())) return '';
     return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().split('T')[0];
 };
+
+export const isMonthKey = (month) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month);
+
+export const shiftMonth = (month, offset) => {
+    const [year, number] = month.split('-').map(Number);
+    return new Date(Date.UTC(year, number - 1 + offset, 1)).toISOString().slice(0, 7);
+};
+
+export const formatMonth = (month) => `${month.slice(5, 7)}/${month.slice(0, 4)}`;

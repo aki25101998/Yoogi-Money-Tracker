@@ -5,10 +5,12 @@ import MonthlySummaryCard from '../components/daily-discipline/MonthlySummaryCar
 import DisciplineCalendarGrid from '../components/daily-discipline/DisciplineCalendarGrid';
 import DayDetailsModal from '../components/daily-discipline/DayDetailsModal';
 import DailyBudgetConfigModal from '../components/daily-discipline/DailyBudgetConfigModal';
+import { formatMonth, getLocalDateStr, isMonthKey } from '../utils/dates';
+import {
+    getMonthlyBudgetConfig, loadMonthlyBudgetDrafts, setMonthlyBudgetDraft
+} from '../services/monthlyFinanceService';
 
-const getDefaultMonth = () => {
-    return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 7);
-};
+const getDefaultMonth = () => getLocalDateStr(new Date()).slice(0, 7);
 
 const DailyDisciplinePage = ({
     user,
@@ -16,6 +18,9 @@ const DailyDisciplinePage = ({
     categories = [],
     wallets = [],
     dailyBudgetSettings,
+    monthlyDailyBudgets = [],
+    isMonthlyBudgetReady = true,
+    isOffline = false,
     onSaveSettings,
     onOpenAddTransaction,
     onEditTransaction,
@@ -23,12 +28,29 @@ const DailyDisciplinePage = ({
 }) => {
     const [selectedMonth, setSelectedMonth] = useState(getDefaultMonth);
     const [selectedDay, setSelectedDay] = useState(null);
-    const [isConfigOpen, setIsConfigOpen] = useState(false);
+    const [editing, setEditing] = useState(null);
+    const [drafts, setDrafts] = useState(() => user ? loadMonthlyBudgetDrafts(user.uid) : {});
+    const draft = drafts[selectedMonth];
+    const savedConfig = getMonthlyBudgetConfig(monthlyDailyBudgets, selectedMonth);
+    const config = draft ?? savedConfig ?? dailyBudgetSettings;
+    const openConfig = () => {
+        if (isMonthlyBudgetReady) setEditing({ month: selectedMonth, config });
+    };
+
+    const saveConfig = async (newConfig) => {
+        const { month } = editing;
+        if (isOffline || window.navigator.onLine === false) {
+            setDrafts(setMonthlyBudgetDraft(user.uid, month, newConfig));
+            return;
+        }
+        await onSaveSettings?.(month, newConfig);
+        if (drafts[month]) setDrafts(setMonthlyBudgetDraft(user.uid, month, null));
+    };
 
     const { isSetupRequired, calendarDays, summary } = useDailyDiscipline({
         transactions,
         categories,
-        config: dailyBudgetSettings,
+        config,
         selectedMonth
     });
 
@@ -37,23 +59,29 @@ const DailyDisciplinePage = ({
         return calendarDays.find(d => d.dateStr === selectedDay.dateStr) || selectedDay;
     }, [selectedDay, calendarDays]);
 
-    const dailyLimit = dailyBudgetSettings?.daily_limit || 150000;
+    const dailyLimit = config?.daily_limit || 150000;
 
     return (
         <div className="space-y-6 pb-12">
             {/* Header */}
             <DailyDisciplineHeader
                 selectedMonth={selectedMonth}
-                onSelectMonth={setSelectedMonth}
+                onSelectMonth={(month) => { if (isMonthKey(month)) setSelectedMonth(month); }}
                 dailyLimit={dailyLimit}
-                onOpenConfig={() => setIsConfigOpen(true)}
+                onOpenConfig={openConfig}
+                isConfigDisabled={!isMonthlyBudgetReady}
+                configStatus={draft
+                    ? 'Đã lưu trên thiết bị. Mở Cài đặt và lưu lại khi có mạng để đồng bộ.'
+                    : isMonthlyBudgetReady && !savedConfig
+                        ? 'Tháng này đang dùng mức khởi điểm. Lưu cài đặt để đặt hạn mức riêng.'
+                        : undefined}
             />
 
             {/* Monthly Summary */}
             <MonthlySummaryCard
                 summary={summary}
                 isSetupRequired={isSetupRequired}
-                onOpenConfig={() => setIsConfigOpen(true)}
+                onOpenConfig={openConfig}
             />
 
             {/* Calendar Grid */}
@@ -83,18 +111,17 @@ const DailyDisciplinePage = ({
             />
 
             {/* Config Modal */}
-            <DailyBudgetConfigModal
-                isOpen={isConfigOpen}
-                onClose={() => setIsConfigOpen(false)}
-                config={dailyBudgetSettings}
-                categories={categories}
-                wallets={wallets}
-                onSaveConfig={async (newConfig) => {
-                    if (onSaveSettings) {
-                        await onSaveSettings(newConfig);
-                    }
-                }}
-            />
+            {editing && (
+                <DailyBudgetConfigModal
+                    isOpen
+                    monthLabel={formatMonth(editing.month)}
+                    onClose={() => setEditing(null)}
+                    config={editing.config}
+                    categories={categories}
+                    wallets={wallets}
+                    onSaveConfig={saveConfig}
+                />
+            )}
         </div>
     );
 };
