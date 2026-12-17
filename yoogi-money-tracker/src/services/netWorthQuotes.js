@@ -1,6 +1,22 @@
 import { COIN_ID_PATTERN, netWorthCoinAsset } from '../utils/netWorth';
 
 const coinGecko = 'https://api.coingecko.com/api/v3';
+const coinImageOrigin = 'https://coin-images.coingecko.com/';
+const coinLogo = url => typeof url === 'string' && url.startsWith(coinImageOrigin) ? url : null;
+
+export const popularNetWorthCoins = [
+    ['bitcoin', 'BTC', 'Bitcoin', '1/thumb/bitcoin.png'],
+    ['ethereum', 'ETH', 'Ethereum', '279/thumb/ethereum.png'],
+    ['tether', 'USDT', 'Tether', '325/thumb/Tether.png'],
+    ['binancecoin', 'BNB', 'BNB', '825/thumb/bnb-icon2_2x.png'],
+    ['ripple', 'XRP', 'XRP', '44/thumb/xrp-symbol-white-128.png'],
+    ['solana', 'SOL', 'Solana', '4128/thumb/solana.png'],
+    ['usd-coin', 'USDC', 'USDC', '6319/thumb/USDC.png'],
+    ['dogecoin', 'DOGE', 'Dogecoin', '5/thumb/dogecoin.png'],
+    ['cardano', 'ADA', 'Cardano', '975/thumb/cardano.png']
+].map(([id, symbol, name, path]) => ({ id, symbol, name, logo: `${coinImageOrigin}coins/images/${path}` }));
+
+export const popularNetWorthCoinLogos = new Map(popularNetWorthCoins.map(({ id, logo }) => [id, logo]));
 
 async function readQuoteJson(url, signal) {
     const response = await fetch(url, { signal });
@@ -15,8 +31,15 @@ export async function searchNetWorthCoins(query, signal) {
             id,
             name,
             symbol: symbol.toUpperCase(),
-            logo: thumb?.startsWith('https://coin-images.coingecko.com/') ? thumb : null
+            logo: coinLogo(thumb)
         }));
+}
+
+export async function loadNetWorthCoinLogos(ids, signal) {
+    const params = new URLSearchParams({ ids: ids.join(','), vs_currency: 'usd', per_page: String(ids.length) });
+    const coins = await readQuoteJson(coinGecko + '/coins/markets?' + params, signal);
+    const logos = new Map(coins.map(({ id, image }) => [id, coinLogo(image)]));
+    return new Map(ids.map(id => [id, logos.get(id) ?? null]));
 }
 
 export async function previewNetWorthCoinPrices(ids, signal) {

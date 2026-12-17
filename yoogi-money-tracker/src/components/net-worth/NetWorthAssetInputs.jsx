@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import NetWorthCoinPicker from './NetWorthCoinPicker';
+import NetWorthCoinPicker, { NetWorthCoinLogo } from './NetWorthCoinPicker';
 import AmountInput from '../ui/AmountInput';
+import { loadNetWorthCoinLogos, popularNetWorthCoinLogos } from '../../services/netWorthQuotes';
 import { formatCurrency } from '../../utils/formatters';
 import { COIN_QUANTITY_DECIMALS, getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthMarketValue, MAX_NET_WORTH_COINS, netWorthCoinAsset } from '../../utils/netWorth';
 
@@ -51,15 +53,34 @@ export function NetWorthInputModes({ label, mode, secondMode, secondLabel, onCha
 
 export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
     const coins = getNetWorthCoinHoldings(values);
+    const [logos, setLogos] = useState(() => new Map());
+    const missingIds = coins.filter(({ id, logo }) => !logo && !popularNetWorthCoinLogos.has(id) && !logos.has(id))
+        .map(({ id }) => id).join(',');
+
+    useEffect(() => {
+        if (!missingIds) return;
+        const request = new AbortController();
+        loadNetWorthCoinLogos(missingIds.split(','), request.signal).then(found => {
+            if (!request.signal.aborted) setLogos(current => new Map([...current, ...found]));
+        }).catch(() => {
+            // The coin symbol remains visible when the logo service is unavailable.
+        });
+        return () => request.abort();
+    }, [missingIds]);
+
     return (
         <div className="space-y-2">
             {coins.map(coin => {
                 const quote = quotes?.[netWorthCoinAsset(coin.id)];
                 const amount = getNetWorthMarketValue(coin.quantity, COIN_QUANTITY_DECIMALS, quote);
+                const logo = coin.logo ?? popularNetWorthCoinLogos.get(coin.id) ?? logos.get(coin.id);
                 return (
                     <div key={coin.id} className={boxClass}>
                         <div className="flex items-center justify-between gap-2">
-                            <label htmlFor={`nw-coin-${coin.id}`} className="text-sm font-semibold [overflow-wrap:anywhere]">{coin.name} ({coin.symbol})</label>
+                            <label htmlFor={`nw-coin-${coin.id}`} className="flex min-w-0 items-center gap-2 text-sm font-semibold [overflow-wrap:anywhere]">
+                                <NetWorthCoinLogo logo={logo} symbol={coin.symbol} />
+                                <span>{coin.name} ({coin.symbol})</span>
+                            </label>
                             <button type="button" aria-label={`Bỏ ${coin.name}`} onClick={() => onChange(coins.filter(item => item.id !== coin.id))}
                                 className="rounded-lg p-2 text-slate-600 transition hover:bg-rose-100 hover:text-rose-700 dark:text-slate-300 dark:hover:bg-rose-400/20">
                                 <X className="pointer-events-none h-4 w-4" aria-hidden="true" />
@@ -74,7 +95,7 @@ export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
                 );
             })}
             {coins.length < MAX_NET_WORTH_COINS && (
-                <NetWorthCoinPicker selected={coins} onAdd={({ id, name, symbol }) => onChange([...coins, { id, name, symbol, quantity: '' }])} />
+                <NetWorthCoinPicker selected={coins} onAdd={coin => onChange([...coins, { ...coin, quantity: '' }])} />
             )}
             <NetWorthQuoteSource />
             {values.coinMode == null && Number(values.crypto) > 0 && coins.length > 0 && (

@@ -1,20 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown, Search } from 'lucide-react';
-import { searchNetWorthCoins } from '../../services/netWorthQuotes';
+import { popularNetWorthCoins, searchNetWorthCoins } from '../../services/netWorthQuotes';
 
-const popularCoins = [
-    ['bitcoin', 'BTC', 'Bitcoin', '1/thumb/bitcoin.png'],
-    ['ethereum', 'ETH', 'Ethereum', '279/thumb/ethereum.png'],
-    ['tether', 'USDT', 'Tether', '325/thumb/Tether.png'],
-    ['binancecoin', 'BNB', 'BNB', '825/thumb/bnb-icon2_2x.png'],
-    ['ripple', 'XRP', 'XRP', '44/thumb/xrp-symbol-white-128.png'],
-    ['solana', 'SOL', 'Solana', '4128/thumb/solana.png'],
-    ['usd-coin', 'USDC', 'USDC', '6319/thumb/USDC.png'],
-    ['dogecoin', 'DOGE', 'Dogecoin', '5/thumb/dogecoin.png'],
-    ['cardano', 'ADA', 'Cardano', '975/thumb/cardano.png']
-].map(([id, symbol, name, logoPath]) => ({ id, symbol, name, logo: `https://coin-images.coingecko.com/coins/images/${logoPath}` }));
-
-function CoinLogo({ logo, symbol }) {
+export function NetWorthCoinLogo({ logo, symbol }) {
     const [failedLogo, setFailedLogo] = useState(null);
     return (
         <span aria-hidden="true" className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-full bg-slate-100 text-[10px] font-bold text-slate-700 ring-1 ring-inset ring-slate-200 dark:bg-slate-700 dark:text-slate-200 dark:ring-slate-600">
@@ -62,7 +50,7 @@ export default function NetWorthCoinPicker({ selected, onAdd }) {
     }, [isOpen]);
 
     const latest = search?.term === term ? search : null;
-    const options = (term ? latest?.results ?? [] : popularCoins).filter(({ id }) => !selected.some(coin => coin.id === id));
+    const options = (term ? latest?.results ?? [] : popularNetWorthCoins).filter(({ id }) => !selected.some(coin => coin.id === id));
     const activeId = isOpen && options[activeIndex] ? `${listId}-${options[activeIndex].id}` : undefined;
     useEffect(() => {
         if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
@@ -129,7 +117,7 @@ export default function NetWorthCoinPicker({ selected, onAdd }) {
                         <li key={coin.id} id={`${listId}-${coin.id}`} role="option" aria-selected={index === activeIndex}
                             onMouseDown={event => event.preventDefault()} onClick={() => addCoin(coin)}
                             className={`flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-900 hover:bg-teal-50 dark:text-slate-100 dark:hover:bg-teal-400/15 ${index === activeIndex ? 'bg-teal-50 dark:bg-teal-400/15' : ''}`}>
-                            <CoinLogo logo={coin.logo} symbol={coin.symbol} />
+                            <NetWorthCoinLogo logo={coin.logo} symbol={coin.symbol} />
                             <span className="min-w-0 flex-1 truncate font-semibold">{coin.name}</span>
                             <span className="max-w-[35%] truncate text-xs font-medium text-slate-600 dark:text-slate-300">{coin.symbol}</span>
                         </li>
