@@ -1,20 +1,14 @@
-import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import NetWorthCoinPicker from './NetWorthCoinPicker';
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
 import { COIN_QUANTITY_DECIMALS, getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthMarketValue, MAX_NET_WORTH_COINS, netWorthCoinAsset } from '../../utils/netWorth';
-import { searchNetWorthCoins } from '../../services/netWorthQuotes';
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/25 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
 const boxClass = 'space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700';
 const statusClass = 'text-xs leading-relaxed text-slate-600 dark:text-slate-300';
 const quoteDate = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 const unitPrice = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 18 });
-const popularCoins = [
-    ['bitcoin', 'BTC', 'Bitcoin'], ['ethereum', 'ETH', 'Ethereum'], ['tether', 'USDT', 'Tether'],
-    ['binancecoin', 'BNB', 'BNB'], ['ripple', 'XRP', 'XRP'], ['solana', 'SOL', 'Solana'],
-    ['usd-coin', 'USDC', 'USDC'], ['dogecoin', 'DOGE', 'Dogecoin'], ['cardano', 'ADA', 'Cardano']
-].map(([id, symbol, name]) => ({ id, symbol, name }));
 
 export function NetWorthQuote({ quote, unit, isPastMonth, isGold = false }) {
     return (
@@ -55,40 +49,6 @@ export function NetWorthInputModes({ label, mode, secondMode, secondLabel, onCha
     );
 }
 
-function CoinDropdown({ selected, onAdd }) {
-    const [query, setQuery] = useState('');
-    const [search, setSearch] = useState(null);
-    const term = query.trim();
-    useEffect(() => {
-        if (!term) return;
-        const request = new AbortController();
-        const timer = setTimeout(async () => {
-            try {
-                const results = await searchNetWorthCoins(term, request.signal);
-                if (!request.signal.aborted) setSearch({ term, results });
-            } catch {
-                if (!request.signal.aborted) setSearch({ term, error: true });
-            }
-        }, 350);
-        return () => { clearTimeout(timer); request.abort(); };
-    }, [term]);
-
-    const latest = search?.term === term ? search : null;
-    const options = (term ? latest?.results ?? [] : popularCoins).filter(({ id }) => !selected.some(coin => coin.id === id));
-    const placeholder = !term || options.length ? 'Chọn coin để thêm' : latest?.error ? 'Tìm kiếm tạm gián đoạn' : latest ? 'Không tìm thấy coin' : 'Đang tìm…';
-    return (
-        <div className="grid gap-2 sm:grid-cols-2">
-            <input type="search" aria-label="Tìm coin theo tên hoặc mã" placeholder="Tìm theo tên hoặc mã coin"
-                value={query} onChange={event => setQuery(event.target.value)} className={inputClass} />
-            <select aria-label="Chọn coin để thêm" value="" disabled={!options.length} className={inputClass}
-                onChange={event => { onAdd(options.find(coin => coin.id === event.target.value)); setQuery(''); }}>
-                <option value="" disabled>{placeholder}</option>
-                {options.map(coin => <option key={coin.id} value={coin.id}>{coin.name} ({coin.symbol})</option>)}
-            </select>
-        </div>
-    );
-}
-
 export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
     const coins = getNetWorthCoinHoldings(values);
     return (
@@ -113,8 +73,10 @@ export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
                     </div>
                 );
             })}
-            {coins.length < MAX_NET_WORTH_COINS && <CoinDropdown selected={coins} onAdd={coin => onChange([...coins, { ...coin, quantity: '' }])} />}
-            {coins.length > 0 && <NetWorthQuoteSource />}
+            {coins.length < MAX_NET_WORTH_COINS && (
+                <NetWorthCoinPicker selected={coins} onAdd={({ id, name, symbol }) => onChange([...coins, { id, name, symbol, quantity: '' }])} />
+            )}
+            <NetWorthQuoteSource />
             {values.coinMode == null && Number(values.crypto) > 0 && coins.length > 0 && (
                 <p className={statusClass}>Số tiền đã ghi nhận trước đó · {formatCurrency(values.crypto)}</p>
             )}

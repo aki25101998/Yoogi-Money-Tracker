@@ -11,7 +11,12 @@ async function readQuoteJson(url, signal) {
 export async function searchNetWorthCoins(query, signal) {
     const data = await readQuoteJson(coinGecko + '/search?query=' + encodeURIComponent(query), signal);
     return data.coins.filter(({ id }) => COIN_ID_PATTERN.test(id)).slice(0, 30)
-        .map(({ id, name, symbol }) => ({ id, name, symbol: symbol.toUpperCase() }));
+        .map(({ id, name, symbol, thumb }) => ({
+            id,
+            name,
+            symbol: symbol.toUpperCase(),
+            logo: thumb?.startsWith('https://coin-images.coingecko.com/') ? thumb : null
+        }));
 }
 
 export async function previewNetWorthCoinPrices(ids, signal) {
