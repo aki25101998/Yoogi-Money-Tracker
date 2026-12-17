@@ -14,6 +14,10 @@ const MAX_AMOUNT = 999_999_999_999_999;
 const MAX_QUANTITY = 100_000;
 const QUOTE_DECIMALS = 18;
 const quoteDecimal = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: QUOTE_DECIMALS });
+const COIN_INTEGER_DIGITS = 15;
+export const COIN_QUANTITY_DECIMALS = 18;
+const coinQuantityPattern = new RegExp(`^\\d{1,${COIN_INTEGER_DIGITS}}(\\.\\d{1,${COIN_QUANTITY_DECIMALS}})?$`);
+const coinQuantityDecimal = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: COIN_QUANTITY_DECIMALS });
 export const MAX_NET_WORTH_COINS = 30;
 export const COIN_ID_PATTERN = /^[a-z0-9_-]{1,128}$/;
 const vietnamDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
@@ -55,9 +59,9 @@ const parseQuantity = (value, decimals) => {
 };
 
 const normalizeCoinQuantity = (value) => {
-    const raw = typeof value === 'number' ? value.toFixed(8) : String(value ?? '').trim().replace(',', '.');
+    const raw = typeof value === 'number' ? coinQuantityDecimal.format(value) : String(value ?? '').trim().replace(',', '.');
     if (raw === '') return '0';
-    if (!/^\d{1,15}(\.\d{1,8})?$/.test(raw)) return null;
+    if (!coinQuantityPattern.test(raw)) return null;
     return raw.replace(/^0+(?=\d)/, '');
 };
 
@@ -67,7 +71,7 @@ const toUnits = (value, decimals) => {
 };
 
 export const getNetWorthMarketValue = (value, decimals, quote) => {
-    const quantity = decimals === 8 ? normalizeCoinQuantity(value) : parseQuantity(value, decimals);
+    const quantity = decimals === COIN_QUANTITY_DECIMALS ? normalizeCoinQuantity(value) : parseQuantity(value, decimals);
     if (quantity === null || Number.isNaN(quantity)) return null;
     if (Number(quantity) === 0) return 0;
     if (!quote) return null;
@@ -84,7 +88,7 @@ export const isEmptyNetWorthSnapshot = (values) =>
     && !values.disabledFields?.length && !(values.cashMode === 'wallets' && values.cashWalletIds?.length)
     && NET_WORTH_FIELDS.every(({ key }) => Number(values[key] ?? 0) === 0)
     && LEGACY_MARKET_ASSETS.every(({ key, decimals }) => parseQuantity(values[key], decimals) === 0)
-    && getNetWorthCoinHoldings(values).every(({ quantity }) => Number(normalizeCoinQuantity(quantity)) === 0);
+    && getNetWorthCoinHoldings(values).every(({ quantity }) => /^0(?:\.0+)?$/.test(normalizeCoinQuantity(quantity) ?? ''));
 
 export const filterNetWorthSnapshots = (snapshots, mode, value) => {
     if (mode === 'day') return snapshots.filter(({ recordedOn }) => recordedOn === value);
@@ -102,7 +106,7 @@ export const getNetWorthAmounts = (values, quotes, linkedCash) => {
     }
     if ('crypto' in amounts && modes.crypto === 'quantity') {
         const coinAmounts = getNetWorthCoinHoldings(values).map(({ id, quantity }) =>
-            getNetWorthMarketValue(quantity, 8, quotes?.[netWorthCoinAsset(id)]));
+            getNetWorthMarketValue(quantity, COIN_QUANTITY_DECIMALS, quotes?.[netWorthCoinAsset(id)]));
         const manualLegacyAmount = values.coinMode == null ? amounts.crypto : 0;
         amounts.crypto = coinAmounts.includes(null) ? null : coinAmounts.reduce((sum, amount) => sum + amount, manualLegacyAmount);
     }
@@ -148,7 +152,9 @@ export const validateNetWorth = (values) => {
         quantities.coinHoldings = values.coinHoldings.map(({ id, name, symbol, quantity }) => {
             if (!COIN_ID_PATTERN.test(id ?? '') || ids.has(id)) throw new Error('Mỗi đồng coin chỉ được thêm một lần.');
             const amount = normalizeCoinQuantity(quantity);
-            if (amount === null) throw new Error(`Số lượng ${symbol || id} cần tối đa 15 chữ số nguyên và 8 chữ số thập phân.`);
+            if (amount === null) {
+                throw new Error(`Số lượng ${symbol || id} cần tối đa ${COIN_INTEGER_DIGITS} chữ số nguyên và ${COIN_QUANTITY_DECIMALS} chữ số thập phân.`);
+            }
             ids.add(id);
             return { id, name: String(name || id).slice(0, 200), symbol: String(symbol || id).slice(0, 50), quantity: amount };
         });

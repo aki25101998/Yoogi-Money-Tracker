@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
-import { getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthMarketValue, MAX_NET_WORTH_COINS, netWorthCoinAsset } from '../../utils/netWorth';
+import { COIN_QUANTITY_DECIMALS, getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthMarketValue, MAX_NET_WORTH_COINS, netWorthCoinAsset } from '../../utils/netWorth';
 import { searchNetWorthCoins } from '../../services/netWorthQuotes';
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/25 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
@@ -95,7 +95,7 @@ export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
         <div className="space-y-2">
             {coins.map(coin => {
                 const quote = quotes?.[netWorthCoinAsset(coin.id)];
-                const amount = getNetWorthMarketValue(coin.quantity, 8, quote);
+                const amount = getNetWorthMarketValue(coin.quantity, COIN_QUANTITY_DECIMALS, quote);
                 return (
                     <div key={coin.id} className={boxClass}>
                         <div className="flex items-center justify-between gap-2">
@@ -105,7 +105,7 @@ export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
                                 <X className="pointer-events-none h-4 w-4" aria-hidden="true" />
                             </button>
                         </div>
-                        <input id={`nw-coin-${coin.id}`} type="text" inputMode="decimal" maxLength={24} placeholder="Số lượng"
+                        <input id={`nw-coin-${coin.id}`} type="text" inputMode="decimal" placeholder="Số lượng"
                             value={String(coin.quantity ?? '').replace('.', ',')} className={inputClass}
                             onChange={event => onChange(coins.map(item => item.id === coin.id ? { ...item, quantity: event.target.value || '' } : item))} />
                         <NetWorthQuote quote={quote} unit={coin.symbol} isPastMonth={isPastMonth} />

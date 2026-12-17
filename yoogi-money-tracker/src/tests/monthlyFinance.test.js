@@ -95,6 +95,18 @@ describe('monthly finances', () => {
         expect(getNetWorthTotals(snapshot, quotes['2027-01-01']).netWorth).toBe(2_300_000_100);
     });
 
+    it('saves the full Binance balance and only rounds the converted VND amount', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        const coin = { id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin' };
+        const holdings = (quantity) => ({ coinMode: 'quantity', coinHoldings: [{ ...coin, quantity }] });
+        const saved = await saveNetWorthSnapshot('user-1', '2026-12', holdings('0,0075650377'), client);
+        expect(rows.get('user-1/2026-12-01').coin_holdings[0].quantity).toBe('0.0075650377');
+        expect(getNetWorthTotals(saved, { bitcoin: { priceVnd: '1174388100.4514766' } }).netWorth).toBe(8_884_290);
+        expect(validateNetWorth(holdings('0.123456789012345678')).coinHoldings[0].quantity).toBe('0.123456789012345678');
+        expect(validateNetWorth(holdings(0.1)).coinHoldings[0].quantity).toBe('0.1');
+        expect(() => validateNetWorth(holdings('0.1234567890123456789'))).toThrow('18 chữ số thập phân');
+    });
+
     it('keeps manual coin and gold values fixed and values only the quantities in automatic mode', async () => {
         const { client, rows } = monthlyClient('net_worth_snapshots');
         const values = { crypto: '9000', goldValue: '30000', goldChi: '1,5', coinHoldings: [
