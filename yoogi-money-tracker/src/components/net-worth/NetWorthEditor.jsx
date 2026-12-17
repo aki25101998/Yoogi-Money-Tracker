@@ -3,14 +3,15 @@ import { BookOpen, Calendar, ClipboardCopy, Loader2, Save, Trash2 } from 'lucide
 import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
 import { formatMonth } from '../../utils/dates';
-import { getNetWorthTotals, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS } from '../../utils/netWorth';
+import { getNetWorthTotals, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, NET_WORTH_MARKET_ASSETS } from '../../utils/netWorth';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
+import { NetWorthMarketAssets } from './NetWorthMarketAssets';
 
-const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallmentDebt, focusNote, onSave, onCancel, onDelete }) => {
+const NetWorthEditor = ({ month, today, snapshot, previous, quotes, showMarketAssets, estimatedInstallmentDebt, focusNote, onSave, onCancel, onDelete }) => {
     const [values, setValues] = useState(() => ({ ...snapshot, recordedOn: snapshot ? snapshot.recordedOn ?? '' : today }));
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
-    const totals = getNetWorthTotals(values);
+    const totals = getNetWorthTotals(values, quotes);
     const noteInput = useRef(null);
 
     useEffect(() => {
@@ -52,12 +53,13 @@ const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallment
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h2 className="text-xl font-bold tracking-tight text-teal-900 dark:text-teal-100">{snapshot ? 'Chỉnh sửa' : 'Ghi nhận'} tháng {formatMonth(month)}</h2>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Nhập số dư tại thời điểm chốt, tính bằng VNĐ.</p>
+                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Nhập số dư bằng VNĐ{showMarketAssets && ' và số lượng vàng, BTC cần định giá'}.</p>
                 </div>
                 {!snapshot && previous && (
                     <button type="button" disabled={isSaving} onClick={() => setValues(current => ({
                         ...current,
-                        ...Object.fromEntries(NET_WORTH_FIELDS.map(({ key }) => [key, current[key] ?? previous[key]]))
+                        ...Object.fromEntries((showMarketAssets ? [...NET_WORTH_FIELDS, ...NET_WORTH_MARKET_ASSETS] : NET_WORTH_FIELDS)
+                            .map(({ key }) => [key, current[key] ?? previous[key]]))
                     }))} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20">
                         <ClipboardCopy className="pointer-events-none h-4 w-4" aria-hidden="true" /> Dùng số dư {formatMonth(previous.month)}
                     </button>
@@ -77,6 +79,10 @@ const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallment
                     onChange={(event) => setValues(current => ({ ...current, recordedOn: event.target.value }))}
                     className="min-h-10 max-w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm font-semibold text-sky-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/25 dark:border-sky-400/30 dark:bg-slate-900 dark:text-sky-100" />
             </div>
+            {showMarketAssets && (
+                <NetWorthMarketAssets values={values} quotes={quotes} isPastMonth={month < today.slice(0, 7)}
+                    onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))} disabled={isSaving} />
+            )}
             <div className="grid items-start gap-5 md:grid-cols-2">
                 {fieldGroups.map(({ title, fields, accent }) => (
                     <fieldset key={title} disabled={isSaving} className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-950/20 sm:p-4">
@@ -108,7 +114,9 @@ const NetWorthEditor = ({ month, today, snapshot, previous, estimatedInstallment
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-teal-50 px-3 py-3 dark:bg-teal-400/10 sm:px-4">
                 <div className="min-w-0 text-sm text-teal-800 dark:text-teal-200">
                     <span>Tài sản ròng</span>
-                    <p className={`text-lg font-bold tabular-nums [overflow-wrap:anywhere] ${totals.netWorth < 0 ? 'text-rose-800 dark:text-rose-300' : 'text-teal-950 dark:text-teal-100'}`}>{formatCurrency(totals.netWorth)}</p>
+                    <p className={`text-lg font-bold tabular-nums [overflow-wrap:anywhere] ${totals.netWorth < 0 ? 'text-rose-800 dark:text-rose-300' : 'text-teal-950 dark:text-teal-100'}`}>
+                        {totals.netWorth == null ? 'Chưa đủ dữ liệu định giá' : formatCurrency(totals.netWorth)}
+                    </p>
                 </div>
                 <div className="flex gap-2">
                     <button type="button" disabled={isSaving} onClick={onCancel} className="min-h-11 rounded-xl px-3 py-2 text-sm font-semibold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:text-teal-200 dark:hover:bg-teal-400/15">Hủy</button>

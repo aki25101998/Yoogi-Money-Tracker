@@ -83,7 +83,9 @@ const NetWorthHistory = ({ snapshots, chartEndMonth, chartLabel, mode, selectedM
                                                     <BookOpen className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Có ghi chú</span>
                                                 </span>
                                             )}
-                                            <span className={`min-w-0 font-semibold tabular-nums [overflow-wrap:anywhere] ${item.netWorth < 0 ? 'text-rose-800 dark:text-rose-200' : 'text-teal-900 dark:text-teal-100'}`}>{formatCurrency(item.netWorth)}</span>
+                                            <span className={`min-w-0 font-semibold tabular-nums [overflow-wrap:anywhere] ${item.netWorth < 0 ? 'text-rose-800 dark:text-rose-200' : 'text-teal-900 dark:text-teal-100'}`}>
+                                                {item.netWorth == null ? 'Chưa đủ dữ liệu' : formatCurrency(item.netWorth)}
+                                            </span>
                                         </div>
                                     </td>
                                 </tr>

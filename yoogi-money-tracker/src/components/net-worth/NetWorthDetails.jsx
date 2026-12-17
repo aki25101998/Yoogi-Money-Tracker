@@ -1,6 +1,7 @@
 import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
+import { NetWorthMarketAssets } from './NetWorthMarketAssets';
 
 export function NetWorthNote({ note, isOffline, onEdit }) {
     return (
@@ -25,7 +26,7 @@ export function NetWorthNote({ note, isOffline, onEdit }) {
     );
 }
 
-export function NetWorthBreakdown({ snapshot }) {
+export function NetWorthBreakdown({ snapshot, quotes, isPastMonth }) {
     return (
         <section className={`${panelClass} space-y-4 p-4 sm:p-5`}>
             <h2 className="font-bold text-slate-900 dark:text-slate-100">Chi tiết tài sản và nợ</h2>
@@ -47,6 +48,7 @@ export function NetWorthBreakdown({ snapshot }) {
                     </dl>
                 </div>
             ))}
+            <NetWorthMarketAssets values={snapshot} quotes={quotes} isPastMonth={isPastMonth} />
         </section>
     );
 }

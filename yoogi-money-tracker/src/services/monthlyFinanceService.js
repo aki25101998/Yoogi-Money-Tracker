@@ -1,7 +1,7 @@
 import { supabase } from '../config/supabase';
 import { createSubscription, mapToCamelCase, mapToSnakeCase } from './coreService';
 import { isMonthKey } from '../utils/dates';
-import { isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, validateNetWorth } from '../utils/netWorth';
+import { isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, NET_WORTH_MARKET_ASSETS, validateNetWorth } from '../utils/netWorth';
 
 const budgetTable = 'monthly_daily_budget_settings';
 const netWorthTable = 'net_worth_snapshots';
@@ -42,10 +42,22 @@ export const saveNetWorthSnapshot = async (userId, month, values, client = supab
     if (!userId || !isMonthKey(month)) throw new Error('Tháng ghi nhận không hợp lệ.');
     const parsed = validateNetWorth(values);
     const hasAmount = NET_WORTH_FIELDS.some(({ key }) => String(values[key] ?? '').trim() !== '');
-    if (isEmptyNetWorthSnapshot(parsed) || (!hasAmount && !parsed.note)) {
-        throw new Error('Hãy nhập số dư hoặc ghi chú cho tháng này. Để ghi nhận số dư 0 ₫, hãy nhập 0 và chọn ngày ghi nhận.');
+    const hasHolding = NET_WORTH_MARKET_ASSETS.some(({ key }) => parsed[key] > 0);
+    if (isEmptyNetWorthSnapshot(parsed) || (!hasAmount && !hasHolding && !parsed.note)) {
+        throw new Error('Hãy nhập số dư, số lượng tài sản hoặc ghi chú cho tháng này. Để ghi nhận số dư 0 ₫, hãy nhập 0 và chọn ngày ghi nhận.');
     }
     return saveMonth(netWorthTable, userId, month, parsed, client);
+};
+
+export const loadNetWorthMarketPrices = async (client = supabase) => {
+    const { data, error } = await client.from('net_worth_market_prices')
+        .select('month,asset,price_vnd,quoted_at,closed_at');
+    if (error) throw error;
+    const months = {};
+    for (const price of mapToCamelCase(data)) {
+        (months[price.month] ??= {})[price.asset] = price;
+    }
+    return months;
 };
 
 export const deleteNetWorthSnapshot = async (userId, month, updatedAt, client = supabase) => {

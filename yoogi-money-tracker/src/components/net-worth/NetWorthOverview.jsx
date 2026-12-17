@@ -27,7 +27,7 @@ const totals = [
 ];
 
 export default function NetWorthOverview({ month, currentMonth, snapshot, previous, showMonth, isOffline, onEdit, onDeleteEmpty }) {
-    const change = snapshot && previous ? snapshot.netWorth - previous.netWorth : null;
+    const change = snapshot?.netWorth != null && previous?.netWorth != null ? snapshot.netWorth - previous.netWorth : null;
 
     return (
         <header className="relative isolate overflow-hidden rounded-[28px] bg-[#0c232e] p-4 text-slate-100 shadow-lg shadow-slate-900/10 dark:shadow-slate-950/50 sm:p-7">
@@ -58,14 +58,14 @@ export default function NetWorthOverview({ month, currentMonth, snapshot, previo
                             {snapshot ? (
                                 <>
                                     <p className={`mt-1 text-3xl font-bold tracking-tight tabular-nums [overflow-wrap:anywhere] sm:text-5xl ${snapshot.netWorth < 0 ? 'text-rose-200' : 'text-teal-50'}`}>
-                                        {formatCurrency(snapshot.netWorth)}
+                                        {snapshot.netWorth == null ? 'Chưa đủ dữ liệu định giá' : formatCurrency(snapshot.netWorth)}
                                     </p>
                                     {change != null && <NetWorthChange change={change} previousMonth={previous.month} />}
                                 </>
                             ) : (
                                 <>
                                     <p className="mt-1 text-2xl font-bold tracking-tight text-teal-50 sm:text-4xl">
-                                        {month === currentMonth ? 'Chốt sổ tháng này' : 'Tháng này chưa có số liệu'}
+                                        {month === currentMonth ? 'Ghi nhận tài sản tháng này' : 'Tháng này chưa có số liệu'}
                                     </p>
                                     <p className="mt-2 max-w-sm text-sm leading-relaxed text-teal-100/85">
                                         {previous ? `Bạn có thể bắt đầu từ số dư tháng ${formatMonth(previous.month)}.` : 'Ghi lại số dư và một điều đáng nhớ trong tháng.'}
@@ -95,7 +95,9 @@ export default function NetWorthOverview({ month, currentMonth, snapshot, previo
                                     <dt className="flex items-center gap-2 text-sm font-medium">
                                         <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />{label}
                                     </dt>
-                                    <dd className="mt-1 text-base font-bold tabular-nums [overflow-wrap:anywhere] sm:text-xl">{formatCurrency(snapshot[key])}</dd>
+                                    <dd className="mt-1 text-base font-bold tabular-nums [overflow-wrap:anywhere] sm:text-xl">
+                                        {snapshot[key] == null ? 'Chưa đủ dữ liệu' : formatCurrency(snapshot[key])}
+                                    </dd>
                                 </div>
                             ))}
                         </dl>

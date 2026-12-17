@@ -3,8 +3,8 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { calculateDailyDiscipline } from '../hooks/useDailyDiscipline';
 import NetWorthPage from '../pages/NetWorthPage';
-import { deleteNetWorthSnapshot, getMonthlyBudgetConfig, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
-import { filterNetWorthSnapshots, getNetWorthTotals, isEmptyNetWorthSnapshot, validateNetWorth } from '../utils/netWorth';
+import { deleteNetWorthSnapshot, getMonthlyBudgetConfig, loadNetWorthMarketPrices, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
+import { filterNetWorthSnapshots, getNetWorthDate, getNetWorthTotals, isEmptyNetWorthSnapshot, validateNetWorth } from '../utils/netWorth';
 import { getPageFromLocation, getPageTitle } from '../utils/routes';
 
 vi.mock('../config/supabase', () => ({ supabase: {} }));
@@ -65,6 +65,32 @@ describe('monthly finances', () => {
     it('opens the net worth page through a direct URL', () => {
         expect(getPageFromLocation('/net-worth')).toBe('net-worth');
         expect(getPageTitle('net-worth')).toBe('Tài sản ròng | Yoogi Money Tracker');
+    });
+
+    it('stores quantities separately from the manual balances and values fractional holdings in VND', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        const holdings = await saveNetWorthSnapshot('user-1', '2026-12', { goldChi: '1,5', bitcoin: '0.00000001' }, client);
+        expect(rows.get('user-1/2026-12-01')).toMatchObject({ gold_chi: 1.5, bitcoin: 0.00000001, crypto: 0 });
+        expect(isEmptyNetWorthSnapshot(holdings)).toBe(false);
+        const quotes = { gold: { priceVnd: 13_500_000 }, bitcoin: { priceVnd: 2_500_000_050 } };
+        expect(getNetWorthTotals({ ...holdings, crypto: 100 }, quotes)).toEqual({ assets: 20_250_125, debt: 0, netWorth: 20_250_125 });
+        expect(getNetWorthTotals({ ...holdings, otherDebt: 10 }, { gold: quotes.gold })).toEqual({ assets: null, debt: 10, netWorth: null });
+        expect(() => validateNetWorth({ bitcoin: '0.000000001' })).toThrow('Bitcoin');
+        expect(() => validateNetWorth({ goldChi: '-1' })).toThrow('Vàng miếng SJC');
+        expect(validateNetWorth({ bitcoin: '' }).bitcoin).toBe(0);
+    });
+
+    it('keeps a closed month tied to its own quotes after the next month starts in Vietnam', async () => {
+        expect(getNetWorthDate(new Date('2026-12-31T16:59:59Z'))).toBe('2026-12-31');
+        expect(getNetWorthDate(new Date('2026-12-31T17:00:00Z'))).toBe('2027-01-01');
+        const december = { month: '2026-12-01', asset: 'bitcoin', price_vnd: 2_000_000_000, closed_at: '2026-12-31T17:12:00Z' };
+        const january = { month: '2027-01-01', asset: 'bitcoin', price_vnd: 2_300_000_000 };
+        const select = vi.fn().mockResolvedValue({ data: [december, january] });
+        const quotes = await loadNetWorthMarketPrices({ from: () => ({ select }) });
+        expect(quotes['2026-12-01'].bitcoin.closedAt).toBe(december.closed_at);
+        const snapshot = { bitcoin: 1, cash: 100 };
+        expect(getNetWorthTotals(snapshot, quotes['2026-12-01']).netWorth).toBe(2_000_000_100);
+        expect(getNetWorthTotals(snapshot, quotes['2027-01-01']).netWorth).toBe(2_300_000_100);
     });
 
     it('stores the recording date independently of the snapshot month', async () => {

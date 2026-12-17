@@ -7,29 +7,33 @@ import NetWorthOverview from '../components/net-worth/NetWorthOverview';
 import NetWorthPeriodFilter from '../components/net-worth/NetWorthPeriodFilter';
 import { NetWorthBreakdown, NetWorthNote } from '../components/net-worth/NetWorthDetails';
 import { panelClass } from '../components/net-worth/netWorthStyles';
-import { formatMonth, getLocalDateStr, isMonthKey } from '../utils/dates';
-import { filterNetWorthSnapshots, getNetWorthTotals, isEmptyNetWorthSnapshot } from '../utils/netWorth';
+import { formatMonth, isMonthKey } from '../utils/dates';
+import { filterNetWorthSnapshots, getNetWorthTotals, isEmptyNetWorthSnapshot, NET_WORTH_MARKET_ASSETS } from '../utils/netWorth';
 import { calculateItemStats } from '../utils/calculations';
+import { useNetWorthMarket } from '../hooks/useNetWorthMarket';
 
 export default function NetWorthPage({ snapshots, isReady, isOffline, installments, transactions, hasInstallmentTotals, onSave, onDelete }) {
-    const today = getLocalDateStr(new Date());
+    const { today, prices } = useNetWorthMarket(isOffline);
     const currentMonth = today.slice(0, 7);
-    const [filter, setFilter] = useState({ mode: 'month', month: currentMonth, year: today.slice(0, 4), day: today });
-    const { mode, month, year } = filter;
+    const [filter, setFilter] = useState({ mode: 'month' });
+    const { mode, year = today.slice(0, 4), day = today } = filter;
     const monthView = mode === 'month';
     const [editing, setEditing] = useState(null);
+    const month = editing?.month ?? filter.month ?? currentMonth;
+    const selectedPeriod = { month, year, day }[mode];
     const [notice, setNotice] = useState('');
     const [pendingDelete, setPendingDelete] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
     const [deleteError, setDeleteError] = useState('');
     const history = useMemo(() => snapshots.filter(item => !isEmptyNetWorthSnapshot(item))
-        .map(item => ({ ...item, ...getNetWorthTotals(item) }))
-        .sort((left, right) => right.month.localeCompare(left.month)), [snapshots]);
+        .map(item => ({ ...item, ...getNetWorthTotals(item, prices?.[item.month]) }))
+        .sort((left, right) => right.month.localeCompare(left.month)), [snapshots, prices]);
     const monthDate = `${month}-01`;
+    const quotes = prices?.[monthDate];
     const snapshot = monthView ? history.find(item => item.month === monthDate) : null;
     const emptyRecord = monthView && !snapshot ? snapshots.find(item => item.month === monthDate) : null;
     const previous = monthView ? history.find(item => item.month < monthDate) : null;
-    const visibleHistory = filterNetWorthSnapshots(history, mode, filter[mode]);
+    const visibleHistory = filterNetWorthSnapshots(history, mode, selectedPeriod);
     const canEstimateDebt = Boolean(editing) && month === currentMonth && hasInstallmentTotals;
     const estimatedInstallmentDebt = useMemo(() => {
         if (!canEstimateDebt) return null;
@@ -41,7 +45,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
 
     const selectMonth = (value) => {
         if (isMonthKey(value) && value <= currentMonth) {
-            setFilter(current => ({ ...current, mode: 'month', month: value, year: value.slice(0, 4) }));
+            setFilter(current => ({ ...current, mode: 'month', month: value === currentMonth ? undefined : value, year: value.slice(0, 4) }));
             setNotice('');
         }
     };
@@ -58,7 +62,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
     };
 
     const openEditor = (focusNote = false) => {
-        setEditing({ snapshot, previous, focusNote });
+        setEditing({ month, snapshot, previous, focusNote });
         setNotice('');
     };
 
@@ -85,7 +89,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
 
     return (
         <div className="space-y-5 pb-12">
-            <NetWorthPeriodFilter mode={mode} value={filter[mode]} today={today} disabled={Boolean(editing)}
+            <NetWorthPeriodFilter mode={mode} value={selectedPeriod} today={today} disabled={Boolean(editing)}
                 onModeChange={(nextMode) => { setFilter(current => ({ ...current, mode: nextMode })); setNotice(''); }}
                 onChange={changePeriod} />
             <NetWorthOverview month={month} currentMonth={currentMonth} snapshot={snapshot} previous={previous}
@@ -102,7 +106,8 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
                     {isOffline ? 'Chưa có dữ liệu tài sản ròng trên thiết bị này.' : 'Đang tải dữ liệu tài sản ròng…'}
                 </p>
             ) : editing ? (
-                <NetWorthEditor month={month} today={today} snapshot={editing.snapshot} previous={editing.previous}
+                <NetWorthEditor month={month} today={today} snapshot={editing.snapshot} previous={editing.previous} quotes={quotes}
+                    showMarketAssets={prices != null || NET_WORTH_MARKET_ASSETS.some(({ key }) => editing.snapshot?.[key] != null)}
                     estimatedInstallmentDebt={estimatedInstallmentDebt} focusNote={editing.focusNote}
                     onSave={save} onCancel={() => setEditing(null)}
                     onDelete={editing.snapshot ? () => openDelete(editing.snapshot) : undefined} />
@@ -111,7 +116,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
                     {snapshot && (
                         <div className="min-w-0 space-y-5">
                             <NetWorthNote note={snapshot.note} isOffline={isOffline} onEdit={() => openEditor(true)} />
-                            <NetWorthBreakdown snapshot={snapshot} />
+                            <NetWorthBreakdown snapshot={snapshot} quotes={quotes} isPastMonth={month < currentMonth} />
                         </div>
                     )}
                     <NetWorthHistory snapshots={visibleHistory} selectedMonth={monthView ? month : null} mode={mode}
@@ -125,7 +130,7 @@ export default function NetWorthPage({ snapshots, isReady, isOffline, installmen
                     title={`Xóa bản ghi tháng ${formatMonth(pendingDelete.month)}?`}
                     description={(
                         <>
-                            <p>Số dư, ngày ghi nhận và ghi chú của tháng này sẽ bị xóa.</p>
+                            <p>Số dư, số lượng tài sản, ngày ghi nhận và ghi chú của tháng này sẽ bị xóa.</p>
                             {deleteError && <p role="alert" className="mt-3 text-rose-700 dark:text-rose-300">{deleteError}</p>}
                         </>
                     )}
