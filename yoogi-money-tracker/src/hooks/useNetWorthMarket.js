@@ -2,14 +2,15 @@ import { useEffect, useState } from 'react';
 import { loadNetWorthMarketPrices } from '../services/monthlyFinanceService';
 import { getCacheItem, setCacheItem } from '../services/offlineStorage';
 import { getNetWorthDate } from '../utils/netWorth';
+import { previewNetWorthCoinPrices, previewNetWorthGoldPrice } from '../services/netWorthQuotes';
 
-const cacheKey = 'net_worth_market_prices';
-
-export function useNetWorthMarket(isOffline) {
+export function useNetWorthMarket(userId, isOffline) {
     const [prices, setPrices] = useState(null);
     const [today, setToday] = useState(getNetWorthDate);
 
     useEffect(() => {
+        if (!userId) return;
+        const cacheKey = `net_worth_market_prices_${userId}`;
         let active = true;
         let loading = false;
         const refresh = async () => {
@@ -42,7 +43,33 @@ export function useNetWorthMarket(isOffline) {
             clearInterval(poll);
             document.removeEventListener('visibilitychange', refresh);
         };
-    }, [isOffline]);
+    }, [userId, isOffline]);
 
     return { prices, today };
+}
+
+export function useNetWorthQuotePreview(month, coinIds, needsGold, onPreview) {
+    const ids = coinIds.join(',');
+    useEffect(() => {
+        if (!month || (!ids && !needsGold)) return;
+        let request;
+        const refresh = async () => {
+            request?.abort();
+            const current = new AbortController();
+            request = current;
+            const tasks = [];
+            if (ids) tasks.push(previewNetWorthCoinPrices(ids.split(','), current.signal));
+            if (needsGold) tasks.push(previewNetWorthGoldPrice(current.signal));
+            const results = await Promise.allSettled(tasks);
+            if (current.signal.aborted) return;
+            const quotes = Object.assign({}, ...results.filter(result => result.status === 'fulfilled').map(result => result.value));
+            onPreview(month, quotes);
+        };
+        void refresh();
+        const interval = setInterval(refresh, 300_000);
+        return () => {
+            request?.abort();
+            clearInterval(interval);
+        };
+    }, [month, ids, needsGold, onPreview]);
 }

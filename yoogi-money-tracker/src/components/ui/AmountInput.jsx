@@ -1,7 +1,7 @@
 import React from 'react';
 import { formatCurrency } from '../../utils/formatters';
 
-const AmountInput = ({ value, onChange, placeholder, className, required, id, name }) => {
+const AmountInput = ({ value, onChange, placeholder, className, required, id, name, ...props }) => {
     const handleAmountChange = (e) => {
         const rawValue = e.target.value.replace(/\./g, '');
         if (!isNaN(rawValue)) {
@@ -14,6 +14,7 @@ const AmountInput = ({ value, onChange, placeholder, className, required, id, na
     return (
         <div>
             <input
+                {...props}
                 id={id}
                 name={name}
                 type="text"

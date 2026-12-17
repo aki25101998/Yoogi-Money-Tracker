@@ -1,18 +1,42 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Calendar, ClipboardCopy, Loader2, Save, Trash2 } from 'lucide-react';
-import AmountInput from '../ui/AmountInput';
 import { formatCurrency } from '../../utils/formatters';
 import { formatMonth } from '../../utils/dates';
-import { getNetWorthTotals, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, NET_WORTH_MARKET_ASSETS } from '../../utils/netWorth';
+import { getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthDate, getNetWorthModes, getNetWorthTotals, hasNetWorthField, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS } from '../../utils/netWorth';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
-import { NetWorthMarketAssets } from './NetWorthMarketAssets';
+import { NetWorthCoinInput, NetWorthGoldInput, NetWorthInputModes, NetWorthVndInput, NetWorthWalletInput } from './NetWorthAssetInputs';
+import { useNetWorthQuotePreview } from '../../hooks/useNetWorthMarket';
 
-const NetWorthEditor = ({ month, today, snapshot, previous, quotes, showMarketAssets, estimatedInstallmentDebt, focusNote, onSave, onCancel, onDelete }) => {
-    const [values, setValues] = useState(() => ({ ...snapshot, recordedOn: snapshot ? snapshot.recordedOn ?? '' : today }));
+const NetWorthEditor = ({ month, today, snapshot, previous, quotes, wallets, walletBalances, onPreview, estimatedInstallmentDebt, focusNote, onSave, onCancel, onDelete }) => {
+    const isPastMonth = month < today.slice(0, 7);
+    const [values, setValues] = useState(() => ({
+        disabledFields: previous?.disabledFields,
+        coinMode: previous?.coinMode,
+        goldMode: previous?.goldMode,
+        ...(!isPastMonth && { cashMode: previous?.cashMode, cashWalletIds: previous?.cashWalletIds }),
+        ...snapshot,
+        recordedOn: snapshot ? snapshot.recordedOn ?? '' : today
+    }));
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
-    const totals = getNetWorthTotals(values, quotes);
+    const modes = getNetWorthModes(values);
+    const coinIds = modes.crypto === 'quantity' && hasNetWorthField(values, 'crypto')
+        ? getNetWorthCoinHoldings(values).map(({ id }) => id) : [];
+    useNetWorthQuotePreview(isPastMonth ? null : month, coinIds, modes.goldValue === 'quantity' && hasNetWorthField(values, 'goldValue'), onPreview);
+    const totals = getNetWorthTotals(values, quotes, getLinkedWalletCash(values, walletBalances, isPastMonth));
     const noteInput = useRef(null);
+    const change = (key, value) => setValues(current => ({ ...current, [key]: value }));
+    const changeMode = (field, mode) => {
+        const keys = { cash: 'cashMode', crypto: 'coinMode', goldValue: 'goldMode' };
+        if (mode !== modes[field] || (field === 'crypto' && values.coinMode == null && Number(values.crypto) > 0 && coinIds.length)) {
+            change(keys[field], mode);
+        }
+    };
+    const copyPrevious = () => setValues(current => ({
+        ...current,
+        ...Object.fromEntries([...NET_WORTH_FIELDS.map(({ key }) => key), 'goldChi', 'bitcoin', 'coinHoldings']
+            .map(key => [key, current[key] ?? previous[key]]))
+    }));
 
     useEffect(() => {
         if (focusNote) noteInput.current?.focus();
@@ -28,6 +52,10 @@ const NetWorthEditor = ({ month, today, snapshot, previous, quotes, showMarketAs
         }
         setIsSaving(true);
         try {
+            if (values.cashMode === 'wallets' && month < getNetWorthDate().slice(0, 7) &&
+                (snapshot?.cashMode !== 'wallets' || JSON.stringify(values.cashWalletIds) !== JSON.stringify(snapshot.cashWalletIds))) {
+                throw new Error('Tháng đã kết thúc. Hãy mở tháng hiện tại để thay đổi ví liên kết.');
+            }
             await onSave(values);
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Chưa lưu được số liệu. Vui lòng thử lại.');
@@ -53,14 +81,9 @@ const NetWorthEditor = ({ month, today, snapshot, previous, quotes, showMarketAs
             <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                     <h2 className="text-xl font-bold tracking-tight text-teal-900 dark:text-teal-100">{snapshot ? 'Chỉnh sửa' : 'Ghi nhận'} tháng {formatMonth(month)}</h2>
-                    <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Nhập số dư bằng VNĐ{showMarketAssets && ' và số lượng vàng, BTC cần định giá'}.</p>
                 </div>
                 {!snapshot && previous && (
-                    <button type="button" disabled={isSaving} onClick={() => setValues(current => ({
-                        ...current,
-                        ...Object.fromEntries((showMarketAssets ? [...NET_WORTH_FIELDS, ...NET_WORTH_MARKET_ASSETS] : NET_WORTH_FIELDS)
-                            .map(({ key }) => [key, current[key] ?? previous[key]]))
-                    }))} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20">
+                    <button type="button" disabled={isSaving} onClick={copyPrevious} className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-900 transition hover:bg-teal-100 active:scale-95 dark:border-teal-400/25 dark:bg-teal-400/10 dark:text-teal-200 dark:hover:bg-teal-400/20">
                         <ClipboardCopy className="pointer-events-none h-4 w-4" aria-hidden="true" /> Dùng số dư {formatMonth(previous.month)}
                     </button>
                 )}
@@ -79,24 +102,51 @@ const NetWorthEditor = ({ month, today, snapshot, previous, quotes, showMarketAs
                     onChange={(event) => setValues(current => ({ ...current, recordedOn: event.target.value }))}
                     className="min-h-10 max-w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-sm font-semibold text-sky-950 outline-none focus:border-sky-600 focus:ring-2 focus:ring-sky-500/25 dark:border-sky-400/30 dark:bg-slate-900 dark:text-sky-100" />
             </div>
-            {showMarketAssets && (
-                <NetWorthMarketAssets values={values} quotes={quotes} isPastMonth={month < today.slice(0, 7)}
-                    onChange={(key, value) => setValues(current => ({ ...current, [key]: value }))} disabled={isSaving} />
-            )}
+            <details className="rounded-2xl border border-slate-200 px-4 py-3 dark:border-slate-700">
+                <summary className="min-h-6 cursor-pointer text-sm font-bold text-teal-900 dark:text-teal-100">Tùy chỉnh danh sách</summary>
+                <fieldset disabled={isSaving} className="mt-2 grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+                    {NET_WORTH_FIELDS.map(({ key, label }) => (
+                        <label key={key} className="flex min-h-9 cursor-pointer items-center gap-2 px-1 text-sm text-slate-700 dark:text-slate-200">
+                            <input type="checkbox" checked={hasNetWorthField(values, key)}
+                                onChange={event => change('disabledFields', event.target.checked
+                                    ? (values.disabledFields ?? []).filter(field => field !== key) : [...(values.disabledFields ?? []), key])}
+                                className="h-4 w-4 shrink-0 accent-teal-700" />
+                            {label}
+                        </label>
+                    ))}
+                </fieldset>
+            </details>
             <div className="grid items-start gap-5 md:grid-cols-2">
-                {fieldGroups.map(({ title, fields, accent }) => (
+                {fieldGroups.map(group => ({ ...group, fields: group.fields.filter(({ key }) => hasNetWorthField(values, key)) }))
+                    .filter(({ fields }) => fields.length > 0).map(({ title, fields, accent }) => (
                     <fieldset key={title} disabled={isSaving} className="min-w-0 space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-700/60 dark:bg-slate-950/20 sm:p-4">
                         <legend className={`px-1.5 text-xs font-bold uppercase tracking-wider ${accent}`}>{title}</legend>
                         {fields.map(({ key, label, hint }) => {
                             const { icon: Icon, badge, amount } = fieldStyles[key];
                             return (
-                                <div key={key}>
-                                    <label htmlFor={`net-worth-${key}`} className="mb-1.5 flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                <div key={key} className="space-y-2">
+                                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-800 dark:text-slate-200">
                                         <span className={`shrink-0 rounded-lg p-1.5 ${badge}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>{label}
-                                    </label>
-                                    <AmountInput id={`net-worth-${key}`} value={values[key] ?? ''} placeholder="0" onChange={(value) => setValues(current => ({ ...current, [key]: value }))}
-                                        className={`w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 font-semibold tabular-nums outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/25 dark:border-slate-600 dark:bg-slate-900 ${amount}`} />
-                                    <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{hint}</p>
+                                    </div>
+                                    {modes[key] && <NetWorthInputModes label={`Cách nhập ${label}`} mode={modes[key]}
+                                        secondMode={key === 'cash' ? 'wallets' : 'quantity'}
+                                        secondLabel={key === 'cash' ? 'Liên kết ví' : key === 'goldValue' ? 'Nhập theo chỉ' : 'Nhập theo số lượng'}
+                                        disableSecond={key === 'cash' && isPastMonth && snapshot?.cashMode !== 'wallets'}
+                                        onChange={mode => changeMode(key, mode)} />}
+                                    {key === 'cash' && modes.cash === 'wallets' && (
+                                        <NetWorthWalletInput values={values} wallets={wallets} walletBalances={walletBalances} isPastMonth={isPastMonth}
+                                            onChange={ids => change('cashWalletIds', ids)} />
+                                    )}
+                                    {key === 'crypto' && modes.crypto === 'quantity' && (
+                                        <NetWorthCoinInput values={values} quotes={quotes} isPastMonth={isPastMonth} onChange={coins => change('coinHoldings', coins)} />
+                                    )}
+                                    {key === 'goldValue' && modes.goldValue === 'quantity' && (
+                                        <NetWorthGoldInput quantity={values.goldChi} quote={quotes?.gold} isPastMonth={isPastMonth} onChange={value => change('goldChi', value)} />
+                                    )}
+                                    {(!modes[key] || modes[key] === 'vnd') && (
+                                        <NetWorthVndInput field={key} label={label} value={values[key]} amountClass={amount} onChange={value => change(key, value)} />
+                                    )}
+                                    {hint && <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">{hint}</p>}
                                     {key === 'installmentDebt' && estimatedInstallmentDebt != null && (
                                         <button type="button" onClick={() => setValues(current => ({ ...current, installmentDebt: estimatedInstallmentDebt }))}
                                             className="mt-2 rounded-xl bg-orange-100 px-3 py-2 text-left text-sm font-semibold text-orange-900 transition hover:bg-orange-200 active:scale-95 dark:bg-orange-400/15 dark:text-orange-200 dark:hover:bg-orange-400/25">

@@ -36,7 +36,7 @@ export default function App() {
         wallets, payers, debtors, debts, recurringTransactions, lenders,
         budgetSettings, budgetPortfolios, userSettings, isDataLoading, loadError,
         dailyBudgetSettings, monthlyDailyBudgets, isMonthlyBudgetReady,
-        netWorthSnapshots, isNetWorthReady, hasInstallmentTotals, updateMonth, isOffline
+        netWorthSnapshots, isNetWorthReady, hasInstallmentTotals, hasWalletBalances, updateMonth, isOffline
     } = useAppData(user);
 
     useRecurringTransactions(user, recurringTransactions);
@@ -247,12 +247,15 @@ export default function App() {
             PageComponent = (
                 <NetWorthPage
                     key={user.uid}
+                    userId={user.uid}
                     snapshots={netWorthSnapshots}
                     isReady={isNetWorthReady}
                     isOffline={isOffline}
                     installments={installments}
                     transactions={transactions}
                     hasInstallmentTotals={hasInstallmentTotals}
+                    wallets={wallets}
+                    hasWalletBalances={hasWalletBalances}
                     onSave={async (month, values) => {
                         const row = await saveNetWorthSnapshot(user.uid, month, values);
                         updateMonth('netWorthSnapshots', row.month, row);

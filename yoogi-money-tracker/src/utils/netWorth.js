@@ -1,24 +1,49 @@
 import { isDateKey } from './dates';
 
 export const NET_WORTH_FIELDS = [
-    { key: 'cash', label: 'Tiền mặt và số dư ngân hàng', hint: 'Phần tiền ngoài quỹ khẩn cấp và các khoản đầu tư.' },
+    { key: 'cash', label: 'Tiền mặt và ATM' },
     { key: 'emergencyFund', label: 'Quỹ khẩn cấp', hint: 'Số tiền đang để riêng cho tình huống khẩn cấp.' },
-    { key: 'crypto', label: 'Đầu tư coin (nhập tay)', hint: 'Giá trị coin tính bằng VNĐ, ngoài số BTC đã nhập ở mục định giá tự động.' },
-    { key: 'otherAssets', label: 'Tài sản khác', hint: 'Tiền gửi và các khoản khác, ngoài số vàng đã nhập ở mục định giá tự động.' },
+    { key: 'crypto', label: 'Coin' },
+    { key: 'goldValue', label: 'Vàng' },
+    { key: 'otherAssets', label: 'Tài sản khác', hint: 'Tiền gửi, khoản phải thu và các tài sản khác.' },
     { key: 'installmentDebt', label: 'Dư nợ trả góp', hint: 'Tổng số tiền còn phải trả của các khoản trả góp của bạn.' },
     { key: 'otherDebt', label: 'Nợ khác', hint: 'Dư nợ thẻ tín dụng và các khoản vay ngoài phần trả góp.' }
 ];
 
 const MAX_AMOUNT = 999_999_999_999_999;
 const MAX_QUANTITY = 100_000;
+const QUOTE_DECIMALS = 18;
+const quoteDecimal = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: QUOTE_DECIMALS });
+export const MAX_NET_WORTH_COINS = 30;
+export const COIN_ID_PATTERN = /^[a-z0-9_-]{1,128}$/;
 const vietnamDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
 
-export const NET_WORTH_MARKET_ASSETS = [
+const LEGACY_MARKET_ASSETS = [
     { key: 'goldChi', asset: 'gold', label: 'Vàng miếng SJC', unit: 'chỉ', decimals: 4, source: 'iGold', url: 'https://igoldvn.com/' },
     { key: 'bitcoin', asset: 'bitcoin', label: 'Bitcoin', unit: 'BTC', decimals: 8, source: 'CoinGecko', url: 'https://www.coingecko.com/vi/ty_gia/bitcoin/vnd' }
 ];
 
 export const getNetWorthDate = (date = new Date()) => vietnamDate.format(date);
+export const netWorthCoinAsset = (id) => id === 'bitcoin' ? 'bitcoin' : `coin:${id}`;
+export const hasNetWorthField = (values, key) => !values.disabledFields?.includes(key);
+
+export const getNetWorthCoinHoldings = (values) => values.coinHoldings ?? (Number(values.bitcoin) > 0
+    ? [{ id: 'bitcoin', symbol: 'BTC', name: 'Bitcoin', quantity: values.bitcoin }] : []);
+
+export const getNetWorthModes = (values) => ({
+    cash: values.cashMode ?? 'vnd',
+    crypto: values.coinMode ?? (getNetWorthCoinHoldings(values).length ? 'quantity' : 'vnd'),
+    goldValue: values.goldMode ?? (Number(values.goldChi) > 0 ? 'quantity' : 'vnd')
+});
+
+export const getLinkedWalletCash = (values, walletBalances, isPastMonth) => {
+    if (!values.cashWalletIds?.length) return 0;
+    if (isPastMonth) return values.cashClosedAt ? Number(values.linkedCashVnd) : null;
+    if (!walletBalances) return null;
+    const selected = new Set(values.cashWalletIds);
+    const amount = walletBalances.reduce((total, wallet) => total + (selected.has(wallet.id) ? wallet.balance : 0), 0);
+    return Math.sign(amount) * Math.round(Math.abs(amount));
+};
 
 const parseQuantity = (value, decimals) => {
     const raw = typeof value === 'number' ? String(value.toFixed(decimals)) : String(value ?? '').trim().replace(',', '.');
@@ -29,19 +54,37 @@ const parseQuantity = (value, decimals) => {
     return quantity;
 };
 
+const normalizeCoinQuantity = (value) => {
+    const raw = typeof value === 'number' ? value.toFixed(8) : String(value ?? '').trim().replace(',', '.');
+    if (raw === '') return '0';
+    if (!/^\d{1,15}(\.\d{1,8})?$/.test(raw)) return null;
+    return raw.replace(/^0+(?=\d)/, '');
+};
+
+const toUnits = (value, decimals) => {
+    const [integer, fraction = ''] = value.split('.');
+    return BigInt(integer + fraction.padEnd(decimals, '0'));
+};
+
 export const getNetWorthMarketValue = (value, decimals, quote) => {
-    const quantity = parseQuantity(value, decimals);
-    if (quantity === 0) return 0;
-    if (!Number.isFinite(quantity) || !quote) return null;
-    const scale = 10 ** decimals;
-    const scaledQuantity = BigInt(Math.round(quantity * scale));
-    return Number((scaledQuantity * BigInt(quote.priceVnd) + BigInt(scale / 2)) / BigInt(scale));
+    const quantity = decimals === 8 ? normalizeCoinQuantity(value) : parseQuantity(value, decimals);
+    if (quantity === null || Number.isNaN(quantity)) return null;
+    if (Number(quantity) === 0) return 0;
+    if (!quote) return null;
+    const price = typeof quote.priceVnd === 'number' ? quoteDecimal.format(quote.priceVnd) : String(quote.priceVnd);
+    if (!/^\d+(\.\d{1,18})?$/.test(price)) return null;
+    const units = toUnits(typeof quantity === 'number' ? quantity.toFixed(decimals) : quantity, decimals);
+    const scale = 10n ** BigInt(decimals + QUOTE_DECIMALS);
+    const total = Number((units * toUnits(price, QUOTE_DECIMALS) + scale / 2n) / scale);
+    return Number.isSafeInteger(total) ? total : null;
 };
 
 export const isEmptyNetWorthSnapshot = (values) =>
     !values.recordedOn && !values.note?.trim()
+    && !values.disabledFields?.length && !(values.cashMode === 'wallets' && values.cashWalletIds?.length)
     && NET_WORTH_FIELDS.every(({ key }) => Number(values[key] ?? 0) === 0)
-    && NET_WORTH_MARKET_ASSETS.every(({ key, decimals }) => parseQuantity(values[key], decimals) === 0);
+    && LEGACY_MARKET_ASSETS.every(({ key, decimals }) => parseQuantity(values[key], decimals) === 0)
+    && getNetWorthCoinHoldings(values).every(({ quantity }) => Number(normalizeCoinQuantity(quantity)) === 0);
 
 export const filterNetWorthSnapshots = (snapshots, mode, value) => {
     if (mode === 'day') return snapshots.filter(({ recordedOn }) => recordedOn === value);
@@ -49,14 +92,31 @@ export const filterNetWorthSnapshots = (snapshots, mode, value) => {
     return snapshots;
 };
 
-export const getNetWorthTotals = (values, quotes) => {
-    const { cash, emergencyFund, crypto, otherAssets, installmentDebt, otherDebt } = values;
-    const marketValues = NET_WORTH_MARKET_ASSETS.map(({ key, asset, decimals }) =>
-        getNetWorthMarketValue(values[key], decimals, quotes?.[asset]));
-    const debt = Number(installmentDebt || 0) + Number(otherDebt || 0);
-    if (marketValues.includes(null)) return { assets: null, debt, netWorth: null };
-    const assets = Number(cash || 0) + Number(emergencyFund || 0) + Number(crypto || 0) + Number(otherAssets || 0)
-        + marketValues.reduce((sum, value) => sum + value, 0);
+export const getNetWorthAmounts = (values, quotes, linkedCash) => {
+    const amounts = Object.fromEntries(NET_WORTH_FIELDS.filter(({ key }) => hasNetWorthField(values, key))
+        .map(({ key }) => [key, Number(values[key] || 0)]));
+    const modes = getNetWorthModes(values);
+    if ('cash' in amounts && modes.cash === 'wallets') amounts.cash = linkedCash ?? null;
+    if ('goldValue' in amounts && modes.goldValue === 'quantity') {
+        amounts.goldValue = getNetWorthMarketValue(values.goldChi, 4, quotes?.gold);
+    }
+    if ('crypto' in amounts && modes.crypto === 'quantity') {
+        const coinAmounts = getNetWorthCoinHoldings(values).map(({ id, quantity }) =>
+            getNetWorthMarketValue(quantity, 8, quotes?.[netWorthCoinAsset(id)]));
+        const manualLegacyAmount = values.coinMode == null ? amounts.crypto : 0;
+        amounts.crypto = coinAmounts.includes(null) ? null : coinAmounts.reduce((sum, amount) => sum + amount, manualLegacyAmount);
+    }
+    return amounts;
+};
+
+export const getNetWorthTotals = (values, quotes, linkedCash) => {
+    const { installmentDebt = 0, otherDebt = 0, ...assetsByField } = getNetWorthAmounts(values, quotes, linkedCash);
+    const debt = installmentDebt + otherDebt;
+    const assetAmounts = Object.values(assetsByField);
+    const assets = assetAmounts.reduce((sum, value) => sum + value, 0);
+    if (assetAmounts.includes(null) || !Number.isSafeInteger(assets) || !Number.isSafeInteger(assets - debt)) {
+        return { assets: null, debt, netWorth: null };
+    }
     return { assets, debt, netWorth: assets - debt };
 };
 
@@ -69,15 +129,43 @@ export const validateNetWorth = (values) => {
         }
         return [key, amount];
     }));
+    if (values.goldValue == null) delete amounts.goldValue;
     const note = values.note?.trim() || null;
     const quantities = {};
-    for (const { key, label, unit, decimals } of NET_WORTH_MARKET_ASSETS) {
+    for (const { key, label, unit, decimals } of LEGACY_MARKET_ASSETS) {
         if (values[key] === undefined || values[key] === null) continue;
         const quantity = parseQuantity(values[key], decimals);
         if (!Number.isFinite(quantity)) {
             throw new Error(`${label} cần từ 0 đến 100.000 ${unit}, tối đa ${decimals} chữ số thập phân.`);
         }
         quantities[key] = quantity;
+    }
+    if (values.coinHoldings != null) {
+        if (!Array.isArray(values.coinHoldings) || values.coinHoldings.length > MAX_NET_WORTH_COINS) {
+            throw new Error(`Bạn có thể thêm tối đa ${MAX_NET_WORTH_COINS} đồng coin.`);
+        }
+        const ids = new Set();
+        quantities.coinHoldings = values.coinHoldings.map(({ id, name, symbol, quantity }) => {
+            if (!COIN_ID_PATTERN.test(id ?? '') || ids.has(id)) throw new Error('Mỗi đồng coin chỉ được thêm một lần.');
+            const amount = normalizeCoinQuantity(quantity);
+            if (amount === null) throw new Error(`Số lượng ${symbol || id} cần tối đa 15 chữ số nguyên và 8 chữ số thập phân.`);
+            ids.add(id);
+            return { id, name: String(name || id).slice(0, 200), symbol: String(symbol || id).slice(0, 50), quantity: amount };
+        });
+    }
+    if (values.disabledFields != null) {
+        quantities.disabledFields = NET_WORTH_FIELDS.map(({ key }) => key).filter(key => values.disabledFields.includes(key));
+    }
+    for (const [key, option] of [['coinMode', 'quantity'], ['goldMode', 'quantity'], ['cashMode', 'wallets']]) {
+        if (values[key] == null) continue;
+        if (values[key] !== 'vnd' && values[key] !== option) throw new Error('Cách nhập tài sản không hợp lệ.');
+        quantities[key] = values[key];
+    }
+    if (values.cashWalletIds != null) {
+        quantities.cashWalletIds = [...new Set(values.cashWalletIds.filter(id => typeof id === 'string' && id.length > 0))];
+    }
+    if (values.cashMode === 'wallets' && hasNetWorthField(values, 'cash') && !quantities.cashWalletIds?.length) {
+        throw new Error('Hãy chọn ít nhất một ví cho Tiền mặt và ATM.');
     }
     if (note?.length > 2000) throw new Error('Ghi chú tối đa 2.000 ký tự.');
     const { recordedOn } = values;

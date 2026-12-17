@@ -202,6 +202,8 @@ export const useAppData = (user) => {
         ...data, isDataLoading, loadError, updateMonth, isOffline,
         isMonthlyBudgetReady: isAvailable('monthlyDailyBudgets') && isAvailable('dailyBudgetSettings'),
         isNetWorthReady: isAvailable('netWorthSnapshots'),
+        hasWalletBalances: Boolean(isAvailable('wallets') && isAvailable('transactions')
+            && !current?.errors.wallets && !current?.errors.transactions),
         hasInstallmentTotals: Boolean(current?.loaded.installments && current?.loaded.transactions
             && !current.errors.installments && !current.errors.transactions)
     };

@@ -1,7 +1,7 @@
 import { supabase } from '../config/supabase';
 import { createSubscription, mapToCamelCase, mapToSnakeCase } from './coreService';
 import { isMonthKey } from '../utils/dates';
-import { isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, NET_WORTH_MARKET_ASSETS, validateNetWorth } from '../utils/netWorth';
+import { getNetWorthCoinHoldings, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS, validateNetWorth } from '../utils/netWorth';
 
 const budgetTable = 'monthly_daily_budget_settings';
 const netWorthTable = 'net_worth_snapshots';
@@ -42,22 +42,35 @@ export const saveNetWorthSnapshot = async (userId, month, values, client = supab
     if (!userId || !isMonthKey(month)) throw new Error('Tháng ghi nhận không hợp lệ.');
     const parsed = validateNetWorth(values);
     const hasAmount = NET_WORTH_FIELDS.some(({ key }) => String(values[key] ?? '').trim() !== '');
-    const hasHolding = NET_WORTH_MARKET_ASSETS.some(({ key }) => parsed[key] > 0);
-    if (isEmptyNetWorthSnapshot(parsed) || (!hasAmount && !hasHolding && !parsed.note)) {
+    const hasHolding = parsed.goldChi > 0 || getNetWorthCoinHoldings(parsed).some(({ quantity }) => Number(quantity) > 0);
+    const hasSettings = parsed.disabledFields?.length || (parsed.cashMode === 'wallets' && parsed.cashWalletIds?.length);
+    if (isEmptyNetWorthSnapshot(parsed) || (!hasAmount && !hasHolding && !hasSettings && !parsed.note)) {
         throw new Error('Hãy nhập số dư, số lượng tài sản hoặc ghi chú cho tháng này. Để ghi nhận số dư 0 ₫, hãy nhập 0 và chọn ngày ghi nhận.');
     }
-    return saveMonth(netWorthTable, userId, month, parsed, client);
+    try {
+        return await saveMonth(netWorthTable, userId, month, parsed, client);
+    } catch (error) {
+        if (error?.code === 'PGRST204') throw new Error('Cần cập nhật cơ sở dữ liệu Supabase để lưu tùy chọn này.');
+        if (error?.code === 'P0001' && error.message === 'wallet_link_month_ended') {
+            throw new Error('Tháng đã kết thúc. Hãy mở tháng hiện tại để thay đổi ví liên kết.');
+        }
+        throw error;
+    }
 };
 
 export const loadNetWorthMarketPrices = async (client = supabase) => {
-    const { data, error } = await client.from('net_worth_market_prices')
-        .select('month,asset,price_vnd,quoted_at,closed_at');
-    if (error) throw error;
     const months = {};
-    for (const price of mapToCamelCase(data)) {
-        (months[price.month] ??= {})[price.asset] = price;
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await client.from('net_worth_market_prices')
+            .select('month,asset,price_vnd::text,quoted_at,closed_at')
+            .order('month').order('asset').range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        for (const price of mapToCamelCase(data)) {
+            (months[price.month] ??= {})[price.asset] = price;
+        }
+        if (data.length < pageSize) return months;
     }
-    return months;
 };
 
 export const deleteNetWorthSnapshot = async (userId, month, updatedAt, client = supabase) => {

@@ -3,8 +3,10 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { calculateDailyDiscipline } from '../hooks/useDailyDiscipline';
 import NetWorthPage from '../pages/NetWorthPage';
+import NetWorthEditor from '../components/net-worth/NetWorthEditor';
 import { deleteNetWorthSnapshot, getMonthlyBudgetConfig, loadNetWorthMarketPrices, saveMonthlyDailyBudget, saveNetWorthSnapshot } from '../services/monthlyFinanceService';
-import { filterNetWorthSnapshots, getNetWorthDate, getNetWorthTotals, isEmptyNetWorthSnapshot, validateNetWorth } from '../utils/netWorth';
+import { filterNetWorthSnapshots, getLinkedWalletCash, getNetWorthDate, getNetWorthTotals, isEmptyNetWorthSnapshot, validateNetWorth } from '../utils/netWorth';
+import { calculateWalletBalances } from '../utils/walletBalances';
 import { getPageFromLocation, getPageTitle } from '../utils/routes';
 
 vi.mock('../config/supabase', () => ({ supabase: {} }));
@@ -57,7 +59,7 @@ describe('monthly finances', () => {
         expect(december.note).toBeNull();
         expect(getNetWorthTotals(november)).toEqual({ assets: 800_000, debt: 900_000, netWorth: -100_000 });
         expect(getNetWorthTotals(december).netWorth - getNetWorthTotals(november).netWorth).toBe(600_000);
-        expect(() => validateNetWorth({ crypto: '-1' })).toThrow('Đầu tư coin');
+        expect(() => validateNetWorth({ crypto: '-1' })).toThrow('Coin cần là số nguyên');
         expect(() => validateNetWorth({ otherDebt: '123.4' })).toThrow('Nợ khác');
         await expect(saveNetWorthSnapshot('user-1', '2026-13', {}, client)).rejects.toThrow('Tháng ghi nhận');
     });
@@ -85,12 +87,60 @@ describe('monthly finances', () => {
         expect(getNetWorthDate(new Date('2026-12-31T17:00:00Z'))).toBe('2027-01-01');
         const december = { month: '2026-12-01', asset: 'bitcoin', price_vnd: 2_000_000_000, closed_at: '2026-12-31T17:12:00Z' };
         const january = { month: '2027-01-01', asset: 'bitcoin', price_vnd: 2_300_000_000 };
-        const select = vi.fn().mockResolvedValue({ data: [december, january] });
-        const quotes = await loadNetWorthMarketPrices({ from: () => ({ select }) });
+        const query = { select: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(), range: vi.fn().mockResolvedValue({ data: [december, january] }) };
+        const quotes = await loadNetWorthMarketPrices({ from: () => query });
         expect(quotes['2026-12-01'].bitcoin.closedAt).toBe(december.closed_at);
         const snapshot = { bitcoin: 1, cash: 100 };
         expect(getNetWorthTotals(snapshot, quotes['2026-12-01']).netWorth).toBe(2_000_000_100);
         expect(getNetWorthTotals(snapshot, quotes['2027-01-01']).netWorth).toBe(2_300_000_100);
+    });
+
+    it('keeps manual coin and gold values fixed and values only the quantities in automatic mode', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        const values = { crypto: '9000', goldValue: '30000', goldChi: '1,5', coinHoldings: [
+            { id: 'ethereum', symbol: 'ETH', name: 'Ethereum', quantity: '0,02' },
+            { id: 'shiba-inu', symbol: 'SHIB', name: 'Shiba Inu', quantity: '1000000' }
+        ] };
+        const first = { gold: { priceVnd: 14_000_000 }, 'coin:ethereum': { priceVnd: 37_500_000 }, 'coin:shiba-inu': { priceVnd: '0.082079' } };
+        const manual = await saveNetWorthSnapshot('user-1', '2026-11', { ...values, coinMode: 'vnd', goldMode: 'vnd' }, client);
+        const tracked = await saveNetWorthSnapshot('user-1', '2026-12', { ...values, coinMode: 'quantity', goldMode: 'quantity' }, client);
+        expect(getNetWorthTotals(manual, {}).netWorth).toBe(39_000);
+        expect(getNetWorthTotals(manual, first).netWorth).toBe(39_000);
+        expect(getNetWorthTotals(tracked, first).netWorth).toBe(21_832_079);
+        expect(getNetWorthTotals(tracked, { ...first, gold: { priceVnd: 15_000_000 } }).netWorth).toBe(23_332_079);
+        expect(rows.get('user-1/2026-12-01').coin_holdings[0].quantity).toBe('0.02');
+        expect(() => validateNetWorth({ coinHoldings: [values.coinHoldings[0], values.coinHoldings[0]] })).toThrow('chỉ được thêm một lần');
+    });
+
+    it('sums only the selected wallets, preserves month-end cash and excludes disabled fields', async () => {
+        const wallets = [{ id: 'atm', initialBalance: 1_000 }, { id: 'cash', initialBalance: 100 }, { id: 'other', initialBalance: 10_000 }];
+        const txns = [
+            { type: 'transfer', walletId: 'atm', transferTo: 'cash', amount: 100 },
+            { type: 'transfer', walletId: 'other', transferTo: 'atm', amount: 200 },
+            { type: 'expense', walletId: 'cash', amount: 50 }
+        ];
+        const { client } = monthlyClient('net_worth_snapshots');
+        const saved = await saveNetWorthSnapshot('user-1', '2026-12', {
+            cash: '888', cashMode: 'wallets', cashWalletIds: ['atm', 'cash'], emergencyFund: 999, disabledFields: ['emergencyFund']
+        }, client);
+        const balances = calculateWalletBalances(wallets, txns);
+        expect(getLinkedWalletCash(saved, balances, false)).toBe(1_250);
+        expect(getNetWorthTotals(saved, {}, getLinkedWalletCash(saved, balances, false)).netWorth).toBe(1_250);
+        const closed = { ...saved, cashClosedAt: '2026-12-31T17:00:00Z', linkedCashVnd: 990 };
+        expect(getLinkedWalletCash(closed, balances, true)).toBe(990);
+        expect(getNetWorthTotals({ ...saved, disabledFields: ['cash', 'emergencyFund'] }, {}, null).netWorth).toBe(0);
+        expect(() => validateNetWorth({ cashMode: 'wallets', cashWalletIds: [] })).toThrow('chọn ít nhất một ví');
+    });
+
+    it('offers gold, coin modes and category customization on the editor before a quote is available', () => {
+        const html = renderToString(createElement(NetWorthEditor, {
+            month: '2026-12', today: '2026-12-17', wallets: [], snapshot: { goldMode: 'quantity', coinMode: 'quantity' }
+        }));
+        expect(html).toContain('Tùy chỉnh danh sách');
+        expect(html).toContain('Nhập theo số lượng');
+        expect(html).toContain('Chọn coin để thêm');
+        expect(html).toContain('Số chỉ vàng');
+        expect(html).toContain('Liên kết ví');
     });
 
     it('stores the recording date independently of the snapshot month', async () => {

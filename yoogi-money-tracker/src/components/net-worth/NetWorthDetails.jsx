@@ -1,7 +1,8 @@
 import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
-import { NetWorthMarketAssets } from './NetWorthMarketAssets';
+import { NetWorthQuote, NetWorthQuoteSource } from './NetWorthAssetInputs';
+import { getLinkedWalletCash, getNetWorthAmounts, getNetWorthCoinHoldings, getNetWorthModes, netWorthCoinAsset } from '../../utils/netWorth';
 
 export function NetWorthNote({ note, isOffline, onEdit }) {
     return (
@@ -26,11 +27,14 @@ export function NetWorthNote({ note, isOffline, onEdit }) {
     );
 }
 
-export function NetWorthBreakdown({ snapshot, quotes, isPastMonth }) {
+export function NetWorthBreakdown({ snapshot, quotes, walletBalances, isPastMonth }) {
+    const amounts = getNetWorthAmounts(snapshot, quotes, getLinkedWalletCash(snapshot, walletBalances, isPastMonth));
+    const modes = getNetWorthModes(snapshot);
     return (
         <section className={`${panelClass} space-y-4 p-4 sm:p-5`}>
             <h2 className="font-bold text-slate-900 dark:text-slate-100">Chi tiết tài sản và nợ</h2>
-            {fieldGroups.map(({ title, fields, accent }) => (
+            {fieldGroups.map(group => ({ ...group, fields: group.fields.filter(({ key }) => key in amounts) }))
+                .filter(({ fields }) => fields.length > 0).map(({ title, fields, accent }) => (
                 <div key={title}>
                     <h3 className={`mb-2 text-xs font-bold uppercase tracking-wider ${accent}`}>{title}</h3>
                     <dl className="grid gap-2 sm:grid-cols-2">
@@ -41,14 +45,36 @@ export function NetWorthBreakdown({ snapshot, quotes, isPastMonth }) {
                                     <dt className="flex items-center gap-2.5 text-sm leading-tight text-slate-700 dark:text-slate-200">
                                         <span className={`shrink-0 rounded-xl p-2 ${badge}`}><Icon className="h-4 w-4" aria-hidden="true" /></span>{label}
                                     </dt>
-                                    <dd className={`mt-1 pl-[42px] font-bold tabular-nums [overflow-wrap:anywhere] ${amount}`}>{formatCurrency(snapshot[key])}</dd>
+                                    <dd className={`mt-1 space-y-1 pl-[42px] font-bold tabular-nums [overflow-wrap:anywhere] ${amount}`}>
+                                        <p>{amounts[key] == null ? 'Chưa đủ dữ liệu' : formatCurrency(amounts[key])}</p>
+                                        {key === 'cash' && modes.cash === 'wallets' && (
+                                            <p className="text-xs font-normal">{snapshot.cashClosedAt ? 'Đã chốt số dư ví' : 'Số dư từ ví liên kết'}</p>
+                                        )}
+                                        {key === 'goldValue' && modes.goldValue === 'quantity' && (
+                                            <div className="font-normal">
+                                                <p className="text-xs">{Number(snapshot.goldChi || 0).toLocaleString('vi-VN', { maximumFractionDigits: 4 })} chỉ</p>
+                                                <NetWorthQuote quote={quotes?.gold} unit="chỉ" isGold isPastMonth={isPastMonth} />
+                                                <NetWorthQuoteSource isGold />
+                                            </div>
+                                        )}
+                                        {key === 'crypto' && modes.crypto === 'quantity' && (
+                                            <div className="space-y-1 font-normal">
+                                                {getNetWorthCoinHoldings(snapshot).map(coin => (
+                                                    <div key={coin.id}>
+                                                        <p className="text-xs font-semibold">{String(coin.quantity).replace('.', ',')} {coin.symbol}</p>
+                                                        <NetWorthQuote quote={quotes?.[netWorthCoinAsset(coin.id)]} unit={coin.symbol} isPastMonth={isPastMonth} />
+                                                    </div>
+                                                ))}
+                                                <NetWorthQuoteSource />
+                                            </div>
+                                        )}
+                                    </dd>
                                 </div>
                             );
                         })}
                     </dl>
                 </div>
             ))}
-            <NetWorthMarketAssets values={snapshot} quotes={quotes} isPastMonth={isPastMonth} />
         </section>
     );
 }

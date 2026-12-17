@@ -1,6 +1,7 @@
 import { getLocalDateStr } from '../utils/dates';
 import { useMemo } from 'react';
 import { isExpenseTransaction, isInstallmentPayment } from '../utils/transactionUtils';
+import { calculateWalletBalances } from '../utils/walletBalances';
 
 const COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#2dd4bf', '#fb923c', '#94a3b8'];
 
@@ -13,29 +14,7 @@ export const useDashboardStats = ({
     chartType,
     selectedCategoryForModal
 }) => {
-    const walletBalances = useMemo(() => {
-        const balances = {};
-        localWallets.forEach(w => { balances[w.id] = { ...w, balance: Number(w.initialBalance) || 0 }; });
-        
-        transactions.forEach(t => {
-            const amt = Number(t.amount) || 0;
-            if (t.type === 'income' && balances[t.walletId]) {
-                balances[t.walletId].balance += amt;
-            } else if (t.type === 'expense' && balances[t.walletId]) {
-                balances[t.walletId].balance -= amt;
-            } else if (t.type === 'transfer') {
-                if (balances[t.walletId]) balances[t.walletId].balance -= amt;
-                if (t.transferTo && balances[t.transferTo]) balances[t.transferTo].balance += amt;
-            } else if (t.type === 'loan_given' && balances[t.walletId]) {
-                balances[t.walletId].balance -= amt;
-            } else if (t.type === 'loan_repaid' && balances[t.walletId]) {
-                balances[t.walletId].balance += amt;
-            } else if (t.type === 'installment_repaid' && balances[t.walletId]) {
-                balances[t.walletId].balance -= amt;
-            }
-        });
-        return localWallets.map(w => balances[w.id]);
-    }, [transactions, localWallets]);
+    const walletBalances = useMemo(() => calculateWalletBalances(localWallets, transactions), [transactions, localWallets]);
 
     const totalBalance = useMemo(() => {
         if (selectedWalletIds.length === 0) {
