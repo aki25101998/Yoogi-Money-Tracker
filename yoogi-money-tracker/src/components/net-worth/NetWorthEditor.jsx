@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Calendar, ClipboardCopy, Loader2, Save, Trash2 } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { formatMonth } from '../../utils/dates';
-import { getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthDate, getNetWorthModes, getNetWorthTotals, hasNetWorthField, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS } from '../../utils/netWorth';
+import { getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthDate, getNetWorthGoldType, getNetWorthModes, getNetWorthTotals, hasNetWorthField, isEmptyNetWorthSnapshot, NET_WORTH_FIELDS } from '../../utils/netWorth';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
 import { NetWorthCoinInput, NetWorthGoldInput, NetWorthInputModes, NetWorthVndInput, NetWorthWalletInput } from './NetWorthAssetInputs';
 import { useNetWorthQuotePreview } from '../../hooks/useNetWorthMarket';
@@ -13,6 +13,7 @@ const NetWorthEditor = ({ month, today, snapshot, previous, quotes, wallets, wal
         disabledFields: previous?.disabledFields,
         coinMode: previous?.coinMode,
         goldMode: previous?.goldMode,
+        goldType: previous?.goldType,
         ...(!isPastMonth && { cashMode: previous?.cashMode, cashWalletIds: previous?.cashWalletIds }),
         ...snapshot,
         recordedOn: snapshot ? snapshot.recordedOn ?? '' : today
@@ -20,9 +21,11 @@ const NetWorthEditor = ({ month, today, snapshot, previous, quotes, wallets, wal
     const [isSaving, setIsSaving] = useState(false);
     const [error, setError] = useState('');
     const modes = getNetWorthModes(values);
+    const goldType = getNetWorthGoldType(values.goldType);
     const coinIds = modes.crypto === 'quantity' && hasNetWorthField(values, 'crypto')
         ? getNetWorthCoinHoldings(values).map(({ id }) => id) : [];
-    useNetWorthQuotePreview(isPastMonth ? null : month, coinIds, modes.goldValue === 'quantity' && hasNetWorthField(values, 'goldValue'), onPreview);
+    const goldAsset = modes.goldValue === 'quantity' && hasNetWorthField(values, 'goldValue') ? goldType.id : null;
+    useNetWorthQuotePreview(isPastMonth ? null : month, coinIds, goldAsset, onPreview);
     const totals = getNetWorthTotals(values, quotes, getLinkedWalletCash(values, walletBalances, isPastMonth));
     const noteInput = useRef(null);
     const change = (key, value) => setValues(current => ({ ...current, [key]: value }));
@@ -141,7 +144,8 @@ const NetWorthEditor = ({ month, today, snapshot, previous, quotes, wallets, wal
                                         <NetWorthCoinInput values={values} quotes={quotes} isPastMonth={isPastMonth} onChange={coins => change('coinHoldings', coins)} />
                                     )}
                                     {key === 'goldValue' && modes.goldValue === 'quantity' && (
-                                        <NetWorthGoldInput quantity={values.goldChi} quote={quotes?.gold} isPastMonth={isPastMonth} onChange={value => change('goldChi', value)} />
+                                        <NetWorthGoldInput quantity={values.goldChi} goldType={goldType} quote={quotes?.[goldType.id]} isPastMonth={isPastMonth}
+                                            onChange={value => change('goldChi', value)} onTypeChange={value => change('goldType', value)} />
                                     )}
                                     {(!modes[key] || modes[key] === 'vnd') && (
                                         <NetWorthVndInput field={key} label={label} value={values[key]} amountClass={amount} onChange={value => change(key, value)} />

@@ -2,7 +2,7 @@ import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { formatCurrency } from '../../utils/formatters';
 import { fieldGroups, fieldStyles, panelClass } from './netWorthStyles';
 import { NetWorthQuote, NetWorthQuoteSource } from './NetWorthAssetInputs';
-import { getLinkedWalletCash, getNetWorthAmounts, getNetWorthCoinHoldings, getNetWorthModes, netWorthCoinAsset } from '../../utils/netWorth';
+import { getLinkedWalletCash, getNetWorthAmounts, getNetWorthCoinHoldings, getNetWorthGoldType, getNetWorthModes, netWorthCoinAsset } from '../../utils/netWorth';
 
 export function NetWorthNote({ note, isOffline, onEdit }) {
     return (
@@ -30,6 +30,7 @@ export function NetWorthNote({ note, isOffline, onEdit }) {
 export function NetWorthBreakdown({ snapshot, quotes, walletBalances, isPastMonth }) {
     const amounts = getNetWorthAmounts(snapshot, quotes, getLinkedWalletCash(snapshot, walletBalances, isPastMonth));
     const modes = getNetWorthModes(snapshot);
+    const goldType = getNetWorthGoldType(snapshot.goldType);
     return (
         <section className={`${panelClass} space-y-4 p-4 sm:p-5`}>
             <h2 className="font-bold text-slate-900 dark:text-slate-100">Chi tiết tài sản và nợ</h2>
@@ -52,9 +53,9 @@ export function NetWorthBreakdown({ snapshot, quotes, walletBalances, isPastMont
                                         )}
                                         {key === 'goldValue' && modes.goldValue === 'quantity' && (
                                             <div className="font-normal">
-                                                <p className="text-xs">{Number(snapshot.goldChi || 0).toLocaleString('vi-VN', { maximumFractionDigits: 4 })} chỉ</p>
-                                                <NetWorthQuote quote={quotes?.gold} unit="chỉ" isGold isPastMonth={isPastMonth} />
-                                                <NetWorthQuoteSource isGold />
+                                                <p className="text-xs">{goldType.label} · {Number(snapshot.goldChi || 0).toLocaleString('vi-VN', { maximumFractionDigits: 4 })} chỉ</p>
+                                                <NetWorthQuote quote={quotes?.[goldType.id]} unit="chỉ" goldType={goldType} isPastMonth={isPastMonth} />
+                                                <NetWorthQuoteSource goldType={goldType} />
                                             </div>
                                         )}
                                         {key === 'crypto' && modes.crypto === 'quantity' && (

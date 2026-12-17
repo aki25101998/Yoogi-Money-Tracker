@@ -78,7 +78,7 @@ describe('monthly finances', () => {
         expect(getNetWorthTotals({ ...holdings, crypto: 100 }, quotes)).toEqual({ assets: 20_250_125, debt: 0, netWorth: 20_250_125 });
         expect(getNetWorthTotals({ ...holdings, otherDebt: 10 }, { gold: quotes.gold })).toEqual({ assets: null, debt: 10, netWorth: null });
         expect(() => validateNetWorth({ bitcoin: '0.000000001' })).toThrow('Bitcoin');
-        expect(() => validateNetWorth({ goldChi: '-1' })).toThrow('Vàng miếng SJC');
+        expect(() => validateNetWorth({ goldChi: '-1' })).toThrow('Số chỉ vàng');
         expect(validateNetWorth({ bitcoin: '' }).bitcoin).toBe(0);
     });
 
@@ -124,6 +124,21 @@ describe('monthly finances', () => {
         expect(() => validateNetWorth({ coinHoldings: [values.coinHoldings[0], values.coinHoldings[0]] })).toThrow('chỉ được thêm một lần');
     });
 
+    it('saves the selected type and values 610 gold with its own quote', async () => {
+        const { client, rows } = monthlyClient('net_worth_snapshots');
+        const quantities = { goldMode: 'quantity', goldChi: '1,938' };
+        const legacy = await saveNetWorthSnapshot('user-1', '2026-11', quantities, client);
+        const selected = await saveNetWorthSnapshot('user-1', '2026-12', { ...quantities, goldType: 'gold:pnj-610' }, client);
+        const quotes = { gold: { priceVnd: 13_150_000 }, 'gold:pnj-610': { priceVnd: 7_249_000 } };
+
+        expect(rows.get('user-1/2026-12-01').gold_type).toBe('gold:pnj-610');
+        expect(getNetWorthTotals(legacy, quotes).netWorth).toBe(25_484_700);
+        expect(getNetWorthTotals(selected, quotes).netWorth).toBe(14_048_562);
+        expect(getNetWorthTotals(selected, { gold: quotes.gold }).netWorth).toBeNull();
+        expect(getNetWorthTotals({ ...selected, goldMode: 'vnd', goldValue: 10_000 }, {}).netWorth).toBe(10_000);
+        expect(() => validateNetWorth({ ...quantities, goldType: 'unlisted' })).toThrow('Loại vàng không hợp lệ');
+    });
+
     it('sums only the selected wallets, preserves month-end cash and excludes disabled fields', async () => {
         const wallets = [{ id: 'atm', initialBalance: 1_000 }, { id: 'cash', initialBalance: 100 }, { id: 'other', initialBalance: 10_000 }];
         const txns = [
@@ -152,6 +167,7 @@ describe('monthly finances', () => {
         expect(html).toContain('Nhập theo số lượng');
         expect(html).toContain('Chọn coin để thêm');
         expect(html).toContain('Số chỉ vàng');
+        expect(html).toContain('Vàng 610 (14.6K)');
         expect(html).toContain('Liên kết ví');
     });
 

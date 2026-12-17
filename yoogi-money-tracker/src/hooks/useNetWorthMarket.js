@@ -48,10 +48,10 @@ export function useNetWorthMarket(userId, isOffline) {
     return { prices, today };
 }
 
-export function useNetWorthQuotePreview(month, coinIds, needsGold, onPreview) {
+export function useNetWorthQuotePreview(month, coinIds, goldAsset, onPreview) {
     const ids = coinIds.join(',');
     useEffect(() => {
-        if (!month || (!ids && !needsGold)) return;
+        if (!month || (!ids && !goldAsset)) return;
         let request;
         const refresh = async () => {
             request?.abort();
@@ -59,7 +59,7 @@ export function useNetWorthQuotePreview(month, coinIds, needsGold, onPreview) {
             request = current;
             const tasks = [];
             if (ids) tasks.push(previewNetWorthCoinPrices(ids.split(','), current.signal));
-            if (needsGold) tasks.push(previewNetWorthGoldPrice(current.signal));
+            if (goldAsset) tasks.push(previewNetWorthGoldPrice(goldAsset, current.signal));
             const results = await Promise.allSettled(tasks);
             if (current.signal.aborted) return;
             const quotes = Object.assign({}, ...results.filter(result => result.status === 'fulfilled').map(result => result.value));
@@ -71,5 +71,5 @@ export function useNetWorthQuotePreview(month, coinIds, needsGold, onPreview) {
             request?.abort();
             clearInterval(interval);
         };
-    }, [month, ids, needsGold, onPreview]);
+    }, [month, ids, goldAsset, onPreview]);
 }

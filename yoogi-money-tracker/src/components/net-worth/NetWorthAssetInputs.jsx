@@ -4,7 +4,7 @@ import NetWorthCoinPicker, { NetWorthCoinLogo } from './NetWorthCoinPicker';
 import AmountInput from '../ui/AmountInput';
 import { loadNetWorthCoinLogos, popularNetWorthCoinLogos } from '../../services/netWorthQuotes';
 import { formatCurrency } from '../../utils/formatters';
-import { COIN_QUANTITY_DECIMALS, getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthMarketValue, MAX_NET_WORTH_COINS, netWorthCoinAsset } from '../../utils/netWorth';
+import { COIN_QUANTITY_DECIMALS, getLinkedWalletCash, getNetWorthCoinHoldings, getNetWorthMarketValue, MAX_NET_WORTH_COINS, NET_WORTH_GOLD_TYPES, netWorthCoinAsset } from '../../utils/netWorth';
 
 const inputClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/25 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100';
 const boxClass = 'space-y-2 rounded-xl border border-slate-200 p-3 dark:border-slate-700';
@@ -12,12 +12,12 @@ const statusClass = 'text-xs leading-relaxed text-slate-600 dark:text-slate-300'
 const quoteDate = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 const unitPrice = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 18 });
 
-export function NetWorthQuote({ quote, unit, isPastMonth, isGold = false }) {
+export function NetWorthQuote({ quote, unit, isPastMonth, goldType }) {
     return (
         <p className={statusClass}>
             {quote ? (
                 <>
-                    {isGold && 'Giá mua vào SJC tại TP.HCM · '}{unitPrice.format(quote.priceVnd)} ₫/{unit}
+                    {goldType && `${goldType.buyLabel} · `}{unitPrice.format(quote.priceVnd)} ₫/{unit}
                     {' · '}{quote.closedAt ? 'Đã chốt' : isPastMonth ? 'Chờ chốt' : 'Giá gần nhất'}
                     {' · '}<time dateTime={quote.quotedAt}>{quoteDate.format(new Date(quote.quotedAt))}</time>
                 </>
@@ -26,11 +26,11 @@ export function NetWorthQuote({ quote, unit, isPastMonth, isGold = false }) {
     );
 }
 
-export function NetWorthQuoteSource({ isGold = false }) {
+export function NetWorthQuoteSource({ goldType }) {
     return (
-        <a href={isGold ? 'https://igoldvn.com/' : 'https://www.coingecko.com/'} target="_blank" rel="noreferrer"
+        <a href={goldType?.url ?? 'https://www.coingecko.com/'} target="_blank" rel="noreferrer"
             className="inline-block w-fit text-xs font-semibold text-teal-800 underline dark:text-teal-200">
-            {isGold ? 'Dữ liệu: iGold' : 'Dữ liệu CoinGecko'}
+            {goldType ? `Dữ liệu ${goldType.source}` : 'Dữ liệu CoinGecko'}
         </a>
     );
 }
@@ -105,16 +105,31 @@ export function NetWorthCoinInput({ values, quotes, isPastMonth, onChange }) {
     );
 }
 
-export function NetWorthGoldInput({ quantity, quote, isPastMonth, onChange }) {
+export function NetWorthGoldInput({ quantity, goldType, quote, isPastMonth, onChange, onTypeChange }) {
     const amount = getNetWorthMarketValue(quantity, 4, quote);
     return (
         <div className={boxClass}>
-            <label htmlFor="net-worth-gold-chi" className="text-sm font-semibold">Số chỉ vàng</label>
-            <input id="net-worth-gold-chi" type="text" inputMode="decimal" maxLength={11} placeholder="0" className={inputClass}
-                value={String(quantity ?? '').replace('.', ',')} onChange={event => onChange(event.target.value)} />
-            <NetWorthQuote quote={quote} unit="chỉ" isGold isPastMonth={isPastMonth} />
+            <div className="grid gap-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+                <div className="min-w-0 space-y-1.5">
+                    <label htmlFor="net-worth-gold-type" className="block text-sm font-semibold">Loại vàng</label>
+                    <select id="net-worth-gold-type" value={goldType.id} onChange={event => onTypeChange(event.target.value)}
+                        className={`${inputClass} min-h-11 [color-scheme:light] dark:[color-scheme:dark]`}>
+                        {NET_WORTH_GOLD_TYPES.map(type => (
+                            <option key={type.id} value={type.id} className="bg-white text-slate-900 dark:bg-slate-900 dark:text-slate-100">
+                                {type.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+                <div className="min-w-0 space-y-1.5">
+                    <label htmlFor="net-worth-gold-chi" className="block text-sm font-semibold">Số chỉ vàng</label>
+                    <input id="net-worth-gold-chi" type="text" inputMode="decimal" maxLength={11} placeholder="0" className={`${inputClass} min-h-11`}
+                        value={String(quantity ?? '').replace('.', ',')} onChange={event => onChange(event.target.value)} />
+                </div>
+            </div>
+            <NetWorthQuote quote={quote} unit="chỉ" goldType={goldType} isPastMonth={isPastMonth} />
             {amount > 0 && <p className="text-sm font-semibold tabular-nums">{formatCurrency(amount)}</p>}
-            <NetWorthQuoteSource isGold />
+            <NetWorthQuoteSource goldType={goldType} />
         </div>
     );
 }

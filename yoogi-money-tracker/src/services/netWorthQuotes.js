@@ -1,4 +1,4 @@
-import { COIN_ID_PATTERN, netWorthCoinAsset } from '../utils/netWorth';
+import { COIN_ID_PATTERN, getNetWorthGoldType, netWorthCoinAsset } from '../utils/netWorth';
 
 const coinGecko = 'https://api.coingecko.com/api/v3';
 const coinImageOrigin = 'https://coin-images.coingecko.com/';
@@ -55,7 +55,22 @@ export async function previewNetWorthCoinPrices(ids, signal) {
     return quotes;
 }
 
-export async function previewNetWorthGoldPrice(signal) {
+export async function previewNetWorthGoldPrice(asset, signal) {
+    if (asset !== 'gold') {
+        const type = getNetWorthGoldType(asset);
+        const data = await readQuoteJson('https://edge-cf-api.pnj.io/ecom-frontend/v3/get-gold-price', signal);
+        const jewelry = data.locations?.find(location => location.name === 'Giá vàng nữ trang');
+        const quote = jewelry?.gold_type?.find(item => item.name === type.label);
+        if (!/^\d{1,3}\.\d{3}$/.test(quote?.gia_mua ?? '')) return {};
+        const time = /^(\d{2})\/(\d{2})\/(\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(quote.updated_at ?? '');
+        if (!time) return {};
+        const [, day, month, year, hour] = time;
+        const quotedAt = new Date(`${year}-${month}-${day}T${hour}+07:00`);
+        const priceVnd = Number(quote.gia_mua.replace('.', '')) * 100;
+        if (!(priceVnd > 0) || !Number.isFinite(quotedAt.getTime())) return {};
+        return { [asset]: { priceVnd, quotedAt: quotedAt.toISOString() } };
+    }
+
     const data = await readQuoteJson('https://api.igoldvn.com/api/v1/public/prices/latest?products=sjc-gold-bar-1l-hcm', signal);
     const price = data.data?.prices?.[0];
     if (!(price?.buy > 0) || !Number.isFinite(Date.parse(price.publishedAt))) return {};

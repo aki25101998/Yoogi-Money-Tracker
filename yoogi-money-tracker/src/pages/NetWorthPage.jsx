@@ -29,7 +29,7 @@ export default function NetWorthPage({ userId, snapshots, isReady, isOffline, in
     const [preview, setPreview] = useState(null);
     const updatePreview = useCallback((previewMonth, quotes) => {
         const validQuotes = Object.fromEntries(Object.entries(quotes).filter(([asset, quote]) =>
-            asset === 'gold' || getNetWorthDate(new Date(quote.quotedAt)).slice(0, 7) === previewMonth));
+            asset === 'gold' || asset.startsWith('gold:') || getNetWorthDate(new Date(quote.quotedAt)).slice(0, 7) === previewMonth));
         if (Object.keys(validQuotes).length) setPreview(current => ({
             month: previewMonth, quotes: { ...(current?.month === previewMonth ? current.quotes : {}), ...validQuotes }
         }));

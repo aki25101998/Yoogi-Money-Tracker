@@ -22,8 +22,27 @@ export const MAX_NET_WORTH_COINS = 30;
 export const COIN_ID_PATTERN = /^[a-z0-9_-]{1,128}$/;
 const vietnamDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short' });
 
+export const NET_WORTH_GOLD_TYPES = [
+    { id: 'gold', label: 'Vàng miếng SJC', source: 'iGold', url: 'https://igoldvn.com/', buyLabel: 'Giá mua vào SJC tại TP.HCM' },
+    ...[
+        ['ring', 'Nhẫn Trơn PNJ 999.9'],
+        ['9999', 'Vàng nữ trang 999.9'],
+        ['916', 'Vàng 916 (22K)'],
+        ['750', 'Vàng 750 (18K)'],
+        ['680', 'Vàng 680 (16.3K)'],
+        ['650', 'Vàng 650 (15.6K)'],
+        ['610', 'Vàng 610 (14.6K)'],
+        ['585', 'Vàng 585 (14K)'],
+        ['416', 'Vàng 416 (10K)'],
+    ].map(([type, label]) => ({
+        id: `gold:pnj-${type}`, label, source: 'PNJ', url: 'https://giavang.pnj.com.vn/', buyLabel: 'Giá mua vào PNJ'
+    }))
+];
+
+export const getNetWorthGoldType = id => NET_WORTH_GOLD_TYPES.find(type => type.id === id) ?? NET_WORTH_GOLD_TYPES[0];
+
 const LEGACY_MARKET_ASSETS = [
-    { key: 'goldChi', asset: 'gold', label: 'Vàng miếng SJC', unit: 'chỉ', decimals: 4, source: 'iGold', url: 'https://igoldvn.com/' },
+    { key: 'goldChi', label: 'Số chỉ vàng', unit: 'chỉ', decimals: 4 },
     { key: 'bitcoin', asset: 'bitcoin', label: 'Bitcoin', unit: 'BTC', decimals: 8, source: 'CoinGecko', url: 'https://www.coingecko.com/vi/ty_gia/bitcoin/vnd' }
 ];
 
@@ -102,7 +121,7 @@ export const getNetWorthAmounts = (values, quotes, linkedCash) => {
     const modes = getNetWorthModes(values);
     if ('cash' in amounts && modes.cash === 'wallets') amounts.cash = linkedCash ?? null;
     if ('goldValue' in amounts && modes.goldValue === 'quantity') {
-        amounts.goldValue = getNetWorthMarketValue(values.goldChi, 4, quotes?.gold);
+        amounts.goldValue = getNetWorthMarketValue(values.goldChi, 4, quotes?.[getNetWorthGoldType(values.goldType).id]);
     }
     if ('crypto' in amounts && modes.crypto === 'quantity') {
         const coinAmounts = getNetWorthCoinHoldings(values).map(({ id, quantity }) =>
@@ -161,6 +180,10 @@ export const validateNetWorth = (values) => {
     }
     if (values.disabledFields != null) {
         quantities.disabledFields = NET_WORTH_FIELDS.map(({ key }) => key).filter(key => values.disabledFields.includes(key));
+    }
+    if (values.goldType != null) {
+        if (!NET_WORTH_GOLD_TYPES.some(({ id }) => id === values.goldType)) throw new Error('Loại vàng không hợp lệ.');
+        quantities.goldType = values.goldType;
     }
     for (const [key, option] of [['coinMode', 'quantity'], ['goldMode', 'quantity'], ['cashMode', 'wallets']]) {
         if (values[key] == null) continue;
