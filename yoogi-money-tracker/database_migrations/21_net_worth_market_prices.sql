@@ -25,11 +25,9 @@ GRANT SELECT ON public.net_worth_market_prices TO authenticated, service_role;
 DROP POLICY IF EXISTS read_net_worth_market_prices ON public.net_worth_market_prices;
 CREATE POLICY read_net_worth_market_prices ON public.net_worth_market_prices FOR SELECT TO authenticated USING (true);
 
+-- Use the extension's default timeouts because hosted Supabase restricts these cURL settings.
 CREATE OR REPLACE FUNCTION public.read_net_worth_market_json(p_url text)
-RETURNS jsonb LANGUAGE plpgsql SET search_path = ''
-SET http.curlopt_connecttimeout_ms = '3000'
-SET http.curlopt_timeout_ms = '8000'
-AS $$
+RETURNS jsonb LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
     response extensions.http_response;
 BEGIN
